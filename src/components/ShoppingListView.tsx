@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { tr } from '../lib/i18n';
 import { Select } from './ui/Select';
+import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import {
   Check,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   Share2,
   ShoppingCart,
   Sparkles,
+  GripVertical,
   Trash2,
   Wand2,
 } from 'lucide-react';
@@ -222,6 +224,12 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
     ])
   ).sort((a, b) => a.localeCompare(b));
   const storeColorMap = new Map(household.supermarkets.map((st) => [st.name, st.color]));
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  // Mouse drags after a small move; touch after a short press, so scrolling still works
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } })
+  );
 
   const handleStoreChange = (item: ShoppingListItem, value: string) => {
     if (value === '__other__') {
@@ -249,10 +257,10 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               <Wand2 className="w-3.5 h-3.5" />
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider">
+              <h2 className="text-xs lg:text-sm font-bold uppercase tracking-wider">
                 {tr('Agregar escribiendo', 'Type to add')}
               </h2>
-              <span className="text-[11px] text-[var(--text-muted)] hidden md:inline">
+              <span className="text-[11px] lg:text-sm text-[var(--text-muted)] hidden md:inline">
                 — {tr('varios productos y dónde comprarlos', 'several items and where to buy them')}
               </span>
             </div>
@@ -262,7 +270,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           {onShareList && (
             <button
               onClick={onShareList}
-              className="liquid-glass-subtle liquid-glass-interactive px-3 py-1 rounded-lg text-xs font-bold text-avocado-600 dark:text-avocado-400 flex items-center gap-1.5"
+              className="liquid-glass-subtle liquid-glass-interactive px-3 py-1 rounded-lg text-xs lg:text-sm font-bold text-avocado-600 dark:text-avocado-400 flex items-center gap-1.5"
             >
               <Share2 className="w-3.5 h-3.5" />
               {tr('Compartir', 'Share')}
@@ -270,7 +278,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           )}          
           <button
             onClick={onOpenScanner}
-            className="liquid-glass-subtle liquid-glass-interactive px-3 py-1 rounded-lg text-xs font-bold text-avocado-600 dark:text-avocado-400 flex items-center gap-1.5"
+            className="liquid-glass-subtle liquid-glass-interactive px-3 py-1 rounded-lg text-xs lg:text-sm font-bold text-avocado-600 dark:text-avocado-400 flex items-center gap-1.5"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span className="sm:hidden">{tr('Escanear', 'Scan')}</span>
@@ -306,7 +314,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
 
         {stalled && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-2">
-            <p className="text-xs font-semibold flex items-center gap-1.5 text-amber-800 dark:text-amber-200">
+            <p className="text-xs lg:text-sm font-semibold flex items-center gap-1.5 text-amber-800 dark:text-amber-200">
               <Clock className="w-3.5 h-3.5 shrink-0" />
               {stalled.reason === 'slow' ? tr('La IA está tardando mucho.', 'The AI is taking too long.') : tr('La IA no está disponible ahora.', 'The AI is not available right now.')}
             </p>
@@ -314,14 +322,14 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               <button
                 type="button"
                 onClick={handleQueueStalled}
-                className="liquid-lens-btn px-3 py-1.5 rounded-lg text-xs font-bold"
+                className="liquid-lens-btn px-3 py-1.5 rounded-lg text-xs lg:text-sm font-bold"
               >
                 {tr('Dejar en cola', 'Queue it')}
               </button>
               <button
                 type="button"
                 onClick={handleManualStalled}
-                className="liquid-glass-subtle liquid-glass-interactive px-3 py-1.5 rounded-lg text-xs font-bold"
+                className="liquid-glass-subtle liquid-glass-interactive px-3 py-1.5 rounded-lg text-xs lg:text-sm font-bold"
               >
                 {tr('Agregar sin IA', 'Add without AI')}
               </button>
@@ -331,18 +339,18 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
 
 
         {queuedNotice && (
-          <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{queuedNotice}</p>
+          <p className="text-[11px] lg:text-sm font-semibold text-emerald-700 dark:text-emerald-300">{queuedNotice}</p>
         )}
 
         {aiQuota && !aiQuota.exempt && (
-          <p className={`text-[11px] ${aiAvailable ? 'text-[var(--text-muted)]' : 'text-amber-700 dark:text-amber-300 font-semibold'}`}>
+          <p className={`text-[11px] lg:text-sm ${aiAvailable ? 'text-[var(--text-muted)]' : 'text-amber-700 dark:text-amber-300 font-semibold'}`}>
             {describeAiQuota(aiQuota)}
             {!aiAvailable && ` ${tr('Mientras tanto, la lista se separa por comas sin IA.', 'Meanwhile the list is split by commas, without AI.')}`}
           </p>
         )}
 
         <div className="hidden sm:flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+          <span className="text-[10px] lg:text-xs lg:text-sm font-bold uppercase tracking-wider text-[var(--text-muted)]">
             {tr('Ejemplos:', 'Examples:')}
           </span>
           {EXAMPLE_NL_INPUTS[household.language === 'en' ? 'en' : 'es'].map((sample) => (
@@ -353,7 +361,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                 setNlInput(sample);
                 handleParseAndAdd(undefined, sample);
               }}
-              className="text-[11px] px-2 py-0.5 rounded-md liquid-glass-subtle liquid-glass-interactive text-[var(--text-secondary)]"
+              className="text-[11px] lg:text-sm px-2 py-0.5 rounded-md liquid-glass-subtle liquid-glass-interactive text-[var(--text-secondary)]"
             >
               “{sample}”
             </button>
@@ -376,7 +384,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <div className="text-xs">
+              <div className="text-xs lg:text-sm">
                 <strong className="text-emerald-700 dark:text-emerald-300">
                   {tr('Tachado automático', 'Auto check-off')} ({autoCrossOffSummary.supermarket}):
                 </strong>{' '}
@@ -387,7 +395,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
 
             <button
               onClick={onUndoAutoCrossOff}
-              className="px-3 py-1 rounded-lg liquid-glass liquid-glass-interactive text-[11px] font-bold flex items-center gap-1 shrink-0"
+              className="px-3 py-1 rounded-lg liquid-glass liquid-glass-interactive text-[11px] lg:text-sm font-bold flex items-center gap-1 shrink-0"
             >
               <RotateCcw className="w-3 h-3 text-amber-500" />
               {tr('Deshacer', 'Undo')}
@@ -398,7 +406,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
             {autoCrossOffSummary.crossedOffItems.map((match) => (
               <div
                 key={match.shoppingListItemId}
-                className="liquid-glass-subtle rounded-lg px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2"
+                className="liquid-glass-subtle rounded-lg px-2.5 py-1.5 text-[11px] lg:text-sm flex items-center justify-between gap-2"
               >
                 <span className="line-through text-[var(--text-muted)] truncate">
                   {match.shoppingListName}
@@ -418,12 +426,12 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <h3 className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              <h3 className="text-[11px] lg:text-sm font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
                 <span className="sm:hidden">{tr('Sugerencias', 'Suggestions')}</span>
                 <span className="hidden sm:inline">{tr('Se acaba pronto', 'Running out soon')}</span>
               </h3>
             </div>
-            <span className="hidden sm:inline text-[10px] text-[var(--text-muted)]">{tr('Toca para añadir', 'Tap to add')}</span>
+            <span className="hidden sm:inline text-[10px] lg:text-xs lg:text-sm text-[var(--text-muted)]">{tr('Toca para añadir', 'Tap to add')}</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {smartSuggestions.slice(0, 4).map((sug) => (
@@ -433,12 +441,12 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-bold text-xs truncate">{sug.canonicalName}</span>
+                    <span className="font-bold text-xs lg:text-sm truncate">{sug.canonicalName}</span>
                     <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold shrink-0">
                       ~{Math.round(sug.estimatedDaysRemaining)}d
                     </span>
                   </div>
-                  <p className="text-[10px] text-[var(--text-muted)] truncate">
+                  <p className="text-[10px] lg:text-xs lg:text-sm text-[var(--text-muted)] truncate">
                     {sug.weightedDailyRate} {sug.baseUnit}/{tr('día', 'day')}
                   </p>
                 </div>
@@ -456,7 +464,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                       },
                     ])
                   }
-                  className="px-2.5 py-1 rounded-md bg-avocado-500/12 hover:bg-avocado-500/20 text-avocado-700 dark:text-avocado-300 text-[11px] font-bold flex items-center gap-1 shrink-0 transition"
+                  className="px-2.5 py-1 rounded-md bg-avocado-500/12 hover:bg-avocado-500/20 text-avocado-700 dark:text-avocado-300 text-[11px] lg:text-sm font-bold flex items-center gap-1 shrink-0 transition"
                 >
                   <Plus className="w-3 h-3" /> {tr('Añadir', 'Add')}
                 </button>
@@ -466,39 +474,61 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
         </div>
       )}
 
-      {/* Active Shopping List Grouped by Place of Purchase: groups stretch to fill the row */}
-      <div className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-3">
+      {/* Active Shopping List Grouped by Place of Purchase. Items can be dragged to another store. */}
+      <DndContext
+        sensors={dndSensors}
+        onDragStart={(e) => setDraggingId(String(e.active.id))}
+        onDragCancel={() => setDraggingId(null)}
+        onDragEnd={(e) => {
+          setDraggingId(null);
+          const target = e.over ? String(e.over.id) : null;
+          if (target === null) return;
+          const item = pendingItems.find((i) => i.id === e.active.id);
+          if (!item) return;
+          const toStore = target.slice('store:'.length);
+          if (toStore === effectiveStore(item)) return;
+          onSetStore(item.id, toStore || undefined);
+        }}
+      >
+      {pendingItems.length > 0 && (
+        <p className="text-xs lg:text-sm text-[var(--text-muted)] -mb-1">
+          {tr('Arrastra un producto desde ⠿ para cambiarlo de tienda.', 'Drag an item by ⠿ to move it to another store.')}
+        </p>
+      )}
+      <div className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(340px,1fr))] xl:grid-cols-[repeat(auto-fit,minmax(400px,1fr))] gap-3 lg:gap-4">
         {sortedStores.map((store) => {
           const storeItems = groupedByStore.get(store) || [];
           const color = storeColorMap.get(store) || (store ? '#4f7f27' : '#94a3b8');
 
           return (
-            <div key={store || 'none'} className="liquid-glass rounded-xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between border-b border-[var(--glass-border)] pb-1.5">
+            <StoreDropZone key={store || 'none'} id={`store:${store}`} active={draggingId !== null}>
+              <div className="flex items-center justify-between border-b border-[var(--glass-border)] pb-1.5 lg:pb-2">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color }} />
-                  <h3 className="text-xs font-bold truncate">
+                  <MapPin className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" style={{ color }} />
+                  <h3 className="text-xs lg:text-sm font-bold truncate">
                     {store || (lang === 'en' ? 'No store yet' : 'Sin lugar definido')}
                   </h3>
                 </div>
-                <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                <span className="text-[11px] lg:text-xs lg:text-sm font-bold text-[var(--text-muted)]">
                   {storeItems.length}
                 </span>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 lg:space-y-2">
                 {storeItems.map((item) => {
                   const creator = household.members.find((m) => m.id === item.createdBy);
                   const suggested = item.store ? undefined : suggestedStoreFor(storeSuggestions, item);
                   return (
-                    <div
+                    <DraggableItem
                       key={item.id}
-                      className="liquid-glass-subtle rounded-lg px-2.5 py-2 flex items-center justify-between gap-2 group"
+                      id={item.id}
+                      label={`${tr('Mover', 'Move')} ${item.name}`}
+                      className="liquid-glass-subtle rounded-lg px-2.5 py-2 lg:px-3 lg:py-2.5 flex items-center justify-between gap-2 group"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-2 lg:gap-2.5 min-w-0 flex-1">
                         <button
                           onClick={() => onToggleItem(item.id)}
-                          className="w-5 h-5 rounded border-2 border-avocado-500/60 hover:bg-avocado-500/20 flex items-center justify-center transition shrink-0"
+                          className="w-5 h-5 lg:w-6 lg:h-6 rounded border-2 border-avocado-500/60 hover:bg-avocado-500/20 flex items-center justify-center transition shrink-0"
                           aria-label={`Tachar ${item.name}`}
                         >
                           <Check className="w-3 h-3 opacity-0 group-hover:opacity-60 text-avocado-600" />
@@ -510,8 +540,8 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                               style={{ backgroundColor: categoryColorMap.get(item.category) || '#4f7f27' }}
                               title={translateCategory(item.category, lang)}
                             />
-                            <span className="text-xs font-semibold truncate">{item.name}</span>
-                            <span className="text-[10px] px-1 py-0.2 rounded bg-slate-500/10 font-mono shrink-0">
+                            <span className="text-xs lg:text-[15px] font-semibold truncate">{item.name}</span>
+                            <span className="text-[10px] lg:text-xs lg:text-sm px-1 py-0.2 rounded bg-slate-500/10 font-mono shrink-0">
                               {item.quantity} {item.unit}
                             </span>
                             {item.isPredicted && (
@@ -523,13 +553,13 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <label className="mt-0.5 flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                          <label className="mt-0.5 flex items-center gap-1 text-[10px] lg:text-xs lg:text-sm text-[var(--text-muted)]">
                             <MapPin className="w-2.5 h-2.5 shrink-0" />
                             <Select
                               variant="inline"
                               value={item.store ?? ''}
                               onValueChange={(v) => handleStoreChange(item, v)}
-                              className="max-w-[9rem] text-[10px] font-normal"
+                              className="max-w-[9rem] lg:max-w-[14rem] text-[10px] lg:text-xs lg:text-sm font-normal"
                               aria-label={`${tr('Lugar de compra de', 'Where to buy')} ${item.name}`}
                               options={[
                                 { value: '', label: suggested ? `${suggested} (${tr('más común', 'usual')})` : tr('Elegir lugar…', 'Pick a store…') },
@@ -542,7 +572,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                             const comp = cheaperIndex.get((item.canonicalName || item.name).trim().toLowerCase());
                             if (!comp || comp.spreadPct < 3) return null;
                             return (
-                              <p className="mt-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                              <p className="mt-0.5 text-[10px] lg:text-xs lg:text-sm font-semibold text-emerald-700 dark:text-emerald-300 truncate">
                                 {tr('Más barato en', 'Cheaper at')} {comp.cheapest.store} ({formatCurrency(comp.cheapest.avgPrice, household.currency)}/{comp.unitLabel})
                               </p>
                             );
@@ -552,36 +582,50 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
 
                       <div className="flex items-center gap-1 shrink-0">
                         {creator && (
-                          <Avatar name={creator.name} src={creator.avatarUrl} color={creator.accentColor} className="w-4 h-4" />
+                          <Avatar name={creator.name} src={creator.avatarUrl} color={creator.accentColor} className="w-4 h-4 lg:w-6 lg:h-6" />
                         )}
                         <button
                           onClick={() => onDeleteItem(item.id)}
                           className="p-1 rounded opacity-50 hover:opacity-100 hover:bg-rose-500/15 text-rose-500 transition"
                           aria-label={`${tr('Eliminar', 'Delete')} ${item.name}`}
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-3 h-3 lg:w-4 lg:h-4" />
                         </button>
                       </div>
-                    </div>
+                    </DraggableItem>
                   );
                 })}
               </div>
-            </div>
+            </StoreDropZone>
           );
         })}
+        {/* While dragging: drop targets for stores that have no items yet */}
+        {draggingId !== null &&
+          storeOptions
+            .filter((st) => !groupedByStore.has(st))
+            .slice(0, 4)
+            .map((st) => (
+              <StoreDropZone key={`empty-${st}`} id={`store:${st}`} active>
+                <p className="text-sm font-semibold flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4" /> {st}
+                </p>
+                <p className="text-xs lg:text-sm text-[var(--text-muted)]">{tr('Suelta aquí', 'Drop here')}</p>
+              </StoreDropZone>
+            ))}
       </div>
+      </DndContext>
 
       {/* Checked / Crossed-Off Items Section */}
       {checkedItems.length > 0 && (
         <div className="liquid-glass rounded-xl p-3 space-y-2">
           <div className="flex items-center justify-between">
-            <h3 className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 text-[var(--text-secondary)]">
+            <h3 className="text-[11px] lg:text-sm font-bold uppercase tracking-wider flex items-center gap-1.5 text-[var(--text-secondary)]">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
               {tr('Tachados', 'Checked off')} ({checkedItems.length})
             </h3>
             <button
               onClick={onClearChecked}
-              className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline font-bold"
+              className="text-[11px] lg:text-sm text-rose-600 dark:text-rose-400 hover:underline font-bold"
             >
               {tr('Limpiar tachados', 'Clear checked')}
             </button>
@@ -598,11 +642,11 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                     <Check className="w-2.5 h-2.5" />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[11px] line-through text-[var(--text-muted)] block truncate">
+                    <span className="text-[11px] lg:text-sm line-through text-[var(--text-muted)] block truncate">
                       {item.name} ({item.quantity} {item.unit})
                     </span>
                     {item.matchedReceiptItemName && (
-                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block truncate font-medium">
+                      <span className="text-[10px] lg:text-xs lg:text-sm text-emerald-600 dark:text-emerald-400 block truncate font-medium">
                         ↔ {item.matchedReceiptItemName}
                       </span>
                     )}
@@ -613,6 +657,49 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+/** A store group that accepts dropped items. */
+const StoreDropZone: React.FC<{ id: string; active: boolean; children: React.ReactNode }> = ({ id, active, children }) => {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`liquid-glass rounded-xl p-3 lg:p-4 space-y-2.5 transition ${
+        isOver ? 'ring-2 ring-avocado-500 bg-avocado-500/5' : active ? 'ring-1 ring-avocado-500/40' : ''
+      }`}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** A list row that can be dragged by its handle to another store. */
+const DraggableItem: React.FC<{ id: string; label: string; className: string; children: React.ReactNode }> = ({
+  id,
+  label,
+  className,
+  children,
+}) => {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      style={transform ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` } : undefined}
+      className={`${className} ${isDragging ? 'relative z-50 shadow-xl ring-2 ring-avocado-500' : ''}`}
+    >
+      <button
+        type="button"
+        {...listeners}
+        {...attributes}
+        aria-label={label}
+        className="touch-none cursor-grab active:cursor-grabbing -ml-1 p-1 rounded text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] shrink-0"
+      >
+        <GripVertical className="w-4 h-4" />
+      </button>
+      {children}
     </div>
   );
 };
