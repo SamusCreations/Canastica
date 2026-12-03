@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
+import { tr } from '../lib/i18n';
+import { Select } from './ui/Select';
 import {
   Check,
   CheckCircle2,
-  ClipboardPaste,
   Clock,
   Loader2,
   MapPin,
@@ -62,16 +63,14 @@ interface ShoppingListViewProps {
   onUndoAutoCrossOff: () => void;
   onOpenScanner: () => void;
   /** Opens the preview sheet for a pasted / shared list */
-  onImportText?: (text: string) => void;
   onOpenSupermarketMode?: () => void;
   onShareList?: () => void;
 }
 
-const EXAMPLE_NL_INPUTS = [
-  '2 litros de leche, pan integral y detergente en Palí',
-  '1.5 kg de pechuga de pollo, 1 kg de aguacate y 500g de café',
-  '12 huevos, queso turrialba y 2 kg de arroz',
-];
+const EXAMPLE_NL_INPUTS = {
+  es: ['2 litros de leche, pan integral y detergente en Palí', '1.5 kg de pollo, 1 kg de aguacate y 500 g de café', '12 huevos y 2 kg de arroz'],
+  en: ['2 liters of milk, bread and detergent', '1.5 kg chicken, 1 kg avocado and 500 g coffee', '12 eggs and 2 kg rice'],
+};
 
 export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
   household,
@@ -87,7 +86,6 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
   onClearChecked,
   onUndoAutoCrossOff,
   onOpenScanner,
-  onImportText,
   onOpenSupermarketMode,
   onShareList,
 }) => {
@@ -162,12 +160,12 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
     }
     setStalled(null);
     if (!entry) {
-      setQueuedNotice('La cola está llena. Agrégalo a mano o inténtalo más tarde.');
+      setQueuedNotice(tr('Cola llena. Agrégalo a mano o intenta luego.', 'Queue is full. Add it by hand or try later.'));
       return;
     }
     askNotificationPermission();
     setNlInput('');
-    setQueuedNotice('En cola: se agregará a la lista cuando la IA esté disponible.');
+    setQueuedNotice(tr('En cola: se agregará cuando la IA responda.', 'Queued: it will be added when the AI answers.'));
   };
 
   const handleManualStalled = () => {
@@ -176,21 +174,6 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
     lateParseRef.current = null;
     addParsed(parseShoppingInputLocally(stalled.text), true);
     setStalled(null);
-  };
-
-  const [pasteHelp, setPasteHelp] = useState('');
-  const handlePasteList = async () => {
-    if (!onImportText) return;
-    setPasteHelp('');
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text.trim()) onImportText(text);
-      else setPasteHelp('El portapapeles está vacío. Copia la lista en WhatsApp y vuelve a tocar "Pegar lista".');
-    } catch {
-      // Clipboard blocked (permissions / old browser): fall back to the text box
-      const typed = window.prompt('Pega aquí la lista:');
-      if (typed?.trim()) onImportText(typed);
-    }
   };
 
   const pendingItems = items.filter((i) => !i.isChecked);
@@ -242,7 +225,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
 
   const handleStoreChange = (item: ShoppingListItem, value: string) => {
     if (value === '__other__') {
-      const typed = window.prompt('¿Dónde lo vas a comprar?', item.store ?? '');
+      const typed = window.prompt(tr('¿Dónde lo vas a comprar?', 'Where will you buy it?'), item.store ?? '');
       if (typed !== null) onSetStore(item.id, typed);
       return;
     }
@@ -257,7 +240,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
   );
 
   return (
-    <div className="space-y-3.5">
+    <div className="stagger space-y-3.5">
       {/* Compact Natural Language Input Bar */}
       <div className="liquid-glass rounded-xl p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -267,10 +250,10 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xs font-bold uppercase tracking-wider">
-                Agregar escribiendo
+                {tr('Agregar escribiendo', 'Type to add')}
               </h2>
               <span className="text-[11px] text-[var(--text-muted)] hidden md:inline">
-                — Escribe varios productos y, si quieres, dónde comprarlos
+                — {tr('varios productos y dónde comprarlos', 'several items and where to buy them')}
               </span>
             </div>
           </div>
@@ -282,31 +265,23 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               className="liquid-glass-subtle liquid-glass-interactive px-3 py-1 rounded-lg text-xs font-bold text-avocado-600 dark:text-avocado-400 flex items-center gap-1.5"
             >
               <Share2 className="w-3.5 h-3.5" />
-              Compartir
+              {tr('Compartir', 'Share')}
             </button>
-          )}          {onImportText && (
-            <button
-              onClick={handlePasteList}
-              className="liquid-glass-subtle liquid-glass-interactive px-3 py-1 rounded-lg text-xs font-bold text-avocado-600 dark:text-avocado-400 flex items-center gap-1.5"
-            >
-              <ClipboardPaste className="w-3.5 h-3.5" />
-              Pegar lista
-            </button>
-          )}
+          )}          
           <button
             onClick={onOpenScanner}
             className="liquid-glass-subtle liquid-glass-interactive px-3 py-1 rounded-lg text-xs font-bold text-avocado-600 dark:text-avocado-400 flex items-center gap-1.5"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span className="sm:hidden">Escanear</span>
-            <span className="hidden sm:inline">Escanear factura para autotachar</span>
+            <span className="sm:hidden">{tr('Escanear', 'Scan')}</span>
+            <span className="hidden sm:inline">{tr('Escanear factura', 'Scan receipt')}</span>
           </button>
           </div>
         </div>
 
         <form onSubmit={(e) => handleParseAndAdd(e)} className="flex gap-2">
           <label htmlFor="shopping-add" className="sr-only">
-            Agregar a la lista
+            {tr('Agregar a la lista', 'Add to the list')}
           </label>
           <div className="relative flex-1 min-w-0">
             <Plus className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-avocado-600 dark:text-avocado-400" />
@@ -316,7 +291,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               value={nlInput}
               maxLength={MAX_SHOPPING_TEXT_CHARS}
               onChange={(e) => setNlInput(e.target.value)}
-              placeholder="Agregar: 2 L de leche, pan y detergente"
+              placeholder={tr('Agregar: 2 L de leche, pan y detergente', 'Add: 2 L milk, bread and detergent')}
               enterKeyHint="send"
               autoComplete="off"
               className="pl-11"
@@ -324,8 +299,8 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           </div>
           <Button type="submit" size="lg" disabled={isParsing || !nlInput.trim()} className="shrink-0 px-4">
             {isParsing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Plus className="w-5 h-5 sm:hidden" />}
-            <span className="hidden sm:inline">{isParsing ? 'Desglosando…' : aiAvailable ? 'Añadir con IA' : 'Añadir'}</span>
-            <span className="sr-only sm:hidden">Añadir</span>
+            <span className="hidden sm:inline">{isParsing ? tr('Leyendo…', 'Reading…') : aiAvailable ? tr('Añadir con IA', 'Add with AI') : tr('Añadir', 'Add')}</span>
+            <span className="sr-only sm:hidden">{tr('Añadir', 'Add')}</span>
           </Button>
         </form>
 
@@ -333,7 +308,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-2">
             <p className="text-xs font-semibold flex items-center gap-1.5 text-amber-800 dark:text-amber-200">
               <Clock className="w-3.5 h-3.5 shrink-0" />
-              {stalled.reason === 'slow' ? 'La IA está tardando mucho.' : 'La IA no está disponible ahora.'}
+              {stalled.reason === 'slow' ? tr('La IA está tardando mucho.', 'The AI is taking too long.') : tr('La IA no está disponible ahora.', 'The AI is not available right now.')}
             </p>
             <div className="flex flex-col sm:flex-row gap-2">
               <button
@@ -341,36 +316,19 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                 onClick={handleQueueStalled}
                 className="liquid-lens-btn px-3 py-1.5 rounded-lg text-xs font-bold"
               >
-                Dejar en cola
+                {tr('Dejar en cola', 'Queue it')}
               </button>
               <button
                 type="button"
                 onClick={handleManualStalled}
                 className="liquid-glass-subtle liquid-glass-interactive px-3 py-1.5 rounded-lg text-xs font-bold"
               >
-                Agregar sin IA
+                {tr('Agregar sin IA', 'Add without AI')}
               </button>
             </div>
           </div>
         )}
 
-        {pasteHelp && <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">{pasteHelp}</p>}
-
-        {onImportText && (
-          <details className="text-[11px] text-[var(--text-muted)]">
-            <summary className="cursor-pointer font-semibold text-[var(--text-secondary)]">¿La lista está en WhatsApp?</summary>
-            <div className="mt-1.5 space-y-1.5 leading-relaxed">
-              <p>
-                <strong>Android:</strong> con Canastica instalada, mantén presionado el mensaje, toca Compartir y elige Canastica.
-              </p>
-              <p>
-                <strong>iPhone:</strong> copia el mensaje y toca <em>Pegar lista</em>. O crea un Atajo "Agregar a Canastica": en la app
-                Atajos, nuevo atajo que reciba <em>Texto</em> desde la hoja de compartir, con la acción <em>Codificar URL</em> y luego
-                <em> Abrir URL</em> con <code>{window.location.origin}/compartir?text=</code> seguido del texto codificado.
-              </p>
-            </div>
-          </details>
-        )}
 
         {queuedNotice && (
           <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{queuedNotice}</p>
@@ -379,15 +337,15 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
         {aiQuota && !aiQuota.exempt && (
           <p className={`text-[11px] ${aiAvailable ? 'text-[var(--text-muted)]' : 'text-amber-700 dark:text-amber-300 font-semibold'}`}>
             {describeAiQuota(aiQuota)}
-            {!aiAvailable && ' Mientras tanto, la lista se separa por comas sin IA.'}
+            {!aiAvailable && ` ${tr('Mientras tanto, la lista se separa por comas sin IA.', 'Meanwhile the list is split by commas, without AI.')}`}
           </p>
         )}
 
         <div className="hidden sm:flex flex-wrap items-center gap-1.5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-            Ejemplos:
+            {tr('Ejemplos:', 'Examples:')}
           </span>
-          {EXAMPLE_NL_INPUTS.map((sample) => (
+          {EXAMPLE_NL_INPUTS[household.language === 'en' ? 'en' : 'es'].map((sample) => (
             <button
               key={sample}
               type="button"
@@ -408,7 +366,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           onClick={onOpenSupermarketMode}
           className="w-full min-h-[52px] rounded-xl liquid-lens-btn text-sm font-bold flex items-center justify-center gap-2"
         >
-          <ShoppingCart className="w-5 h-5" /> Modo súper: usar la lista con el carrito
+          <ShoppingCart className="w-5 h-5" /> {tr('Modo súper', 'Store mode')}
         </button>
       )}
 
@@ -420,10 +378,10 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div className="text-xs">
                 <strong className="text-emerald-700 dark:text-emerald-300">
-                  Autotachado con IA ({autoCrossOffSummary.supermarket}):
+                  {tr('Tachado automático', 'Auto check-off')} ({autoCrossOffSummary.supermarket}):
                 </strong>{' '}
-                Se tacharon <strong>{autoCrossOffSummary.crossedOffItems.length} productos</strong>{' '}
-                y quedan <strong>{autoCrossOffSummary.pendingCount} pendientes</strong>.
+                {tr('Tachados:', 'Checked off:')} <strong>{autoCrossOffSummary.crossedOffItems.length}</strong> ·{' '}
+                {tr('Pendientes:', 'Pending:')} <strong>{autoCrossOffSummary.pendingCount}</strong>
               </div>
             </div>
 
@@ -432,7 +390,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               className="px-3 py-1 rounded-lg liquid-glass liquid-glass-interactive text-[11px] font-bold flex items-center gap-1 shrink-0"
             >
               <RotateCcw className="w-3 h-3 text-amber-500" />
-              Deshacer
+              {tr('Deshacer', 'Undo')}
             </button>
           </div>
 
@@ -461,11 +419,11 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
             <div className="flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
               <h3 className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                <span className="sm:hidden">Sugerencias</span>
-                <span className="hidden sm:inline">Sugerencias de reposición (historial)</span>
+                <span className="sm:hidden">{tr('Sugerencias', 'Suggestions')}</span>
+                <span className="hidden sm:inline">{tr('Se acaba pronto', 'Running out soon')}</span>
               </h3>
             </div>
-            <span className="hidden sm:inline text-[10px] text-[var(--text-muted)]">1 clic para añadir</span>
+            <span className="hidden sm:inline text-[10px] text-[var(--text-muted)]">{tr('Toca para añadir', 'Tap to add')}</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             {smartSuggestions.slice(0, 4).map((sug) => (
@@ -481,7 +439,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                     </span>
                   </div>
                   <p className="text-[10px] text-[var(--text-muted)] truncate">
-                    {sug.weightedDailyRate} {sug.baseUnit}/día
+                    {sug.weightedDailyRate} {sug.baseUnit}/{tr('día', 'day')}
                   </p>
                 </div>
                 <button
@@ -500,7 +458,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                   }
                   className="px-2.5 py-1 rounded-md bg-avocado-500/12 hover:bg-avocado-500/20 text-avocado-700 dark:text-avocado-300 text-[11px] font-bold flex items-center gap-1 shrink-0 transition"
                 >
-                  <Plus className="w-3 h-3" /> Añadir
+                  <Plus className="w-3 h-3" /> {tr('Añadir', 'Add')}
                 </button>
               </div>
             ))}
@@ -559,37 +517,33 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                             {item.isPredicted && (
                               <span
                                 className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0"
-                                title={item.predictedReason || 'Predicted'}
+                                title={item.predictedReason || tr('Sugerido', 'Suggested')}
                               >
-                                IA
+                                {tr('IA', 'AI')}
                               </span>
                             )}
                           </div>
                           <label className="mt-0.5 flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
                             <MapPin className="w-2.5 h-2.5 shrink-0" />
-                            <select
+                            <Select
+                              variant="inline"
                               value={item.store ?? ''}
-                              onChange={(e) => handleStoreChange(item, e.target.value)}
-                              className="bg-transparent max-w-[9rem] truncate outline-none cursor-pointer"
-                              aria-label={`Lugar de compra de ${item.name}`}
-                            >
-                              <option value="">
-                                {suggested ? `${suggested} (más común)` : 'Elegir lugar…'}
-                              </option>
-                              {storeOptions.map((st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              ))}
-                              <option value="__other__">Otro…</option>
-                            </select>
+                              onValueChange={(v) => handleStoreChange(item, v)}
+                              className="max-w-[9rem] text-[10px] font-normal"
+                              aria-label={`${tr('Lugar de compra de', 'Where to buy')} ${item.name}`}
+                              options={[
+                                { value: '', label: suggested ? `${suggested} (${tr('más común', 'usual')})` : tr('Elegir lugar…', 'Pick a store…') },
+                                ...storeOptions.map((st) => ({ value: st, label: st })),
+                                { value: '__other__', label: tr('Otro…', 'Other…') },
+                              ]}
+                            />
                           </label>
                           {(() => {
                             const comp = cheaperIndex.get((item.canonicalName || item.name).trim().toLowerCase());
                             if (!comp || comp.spreadPct < 3) return null;
                             return (
                               <p className="mt-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 truncate">
-                                Más barato en {comp.cheapest.store} ({formatCurrency(comp.cheapest.avgPrice, household.currency)}/{comp.unitLabel})
+                                {tr('Más barato en', 'Cheaper at')} {comp.cheapest.store} ({formatCurrency(comp.cheapest.avgPrice, household.currency)}/{comp.unitLabel})
                               </p>
                             );
                           })()}
@@ -603,7 +557,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
                         <button
                           onClick={() => onDeleteItem(item.id)}
                           className="p-1 rounded opacity-50 hover:opacity-100 hover:bg-rose-500/15 text-rose-500 transition"
-                          aria-label={`Eliminar ${item.name}`}
+                          aria-label={`${tr('Eliminar', 'Delete')} ${item.name}`}
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -623,13 +577,13 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 text-[var(--text-secondary)]">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-              Productos Tachados ({checkedItems.length})
+              {tr('Tachados', 'Checked off')} ({checkedItems.length})
             </h3>
             <button
               onClick={onClearChecked}
               className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline font-bold"
             >
-              Limpiar Tachados
+              {tr('Limpiar tachados', 'Clear checked')}
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">

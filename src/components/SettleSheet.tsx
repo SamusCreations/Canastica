@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { tr } from '../lib/i18n';
 import { ArrowRight, CheckCircle2, HandCoins, Paperclip, X } from 'lucide-react';
 import type { CurrencyCode } from '../types/grocery';
 import { formatCurrency } from '../utils/formatters';
@@ -33,11 +34,11 @@ export const SettleSheet: React.FC<SettleSheetProps> = ({ fromName, toName, amou
   const pick = (file: File | undefined) => {
     if (!file) return;
     if (!file.type.startsWith('image/') && file.type !== 'application/pdf') {
-      setError('Adjunta una foto o un PDF del comprobante.');
+      setError(tr('Adjunta una foto o un PDF del comprobante.', 'Attach a photo or PDF of the receipt.'));
       return;
     }
     if (file.size > MAX_EVIDENCE_BYTES) {
-      setError('El archivo es muy grande (máximo 8 MB).');
+      setError(tr('El archivo es muy grande (máximo 8 MB).', 'The file is too large (8 MB max).'));
       return;
     }
     setError('');
@@ -47,17 +48,17 @@ export const SettleSheet: React.FC<SettleSheetProps> = ({ fromName, toName, amou
   return (
     <Sheet
       onClose={onCancel}
-      title="Liquidar saldo"
+      title={tr('Liquidar saldo', 'Settle up')}
       icon={<HandCoins className="w-5 h-5" />}
       size="sm"
       zIndex="z-[80]"
       footer={
         <FormActions>
           <Button variant="secondary" size="lg" onClick={onCancel}>
-            Cancelar
+            {tr('Cancelar', 'Cancel')}
           </Button>
           <Button size="lg" onClick={() => onConfirm({ note: note.trim(), evidence })}>
-            <CheckCircle2 className="w-5 h-5" /> Registrar pago
+            <CheckCircle2 className="w-5 h-5" /> {tr('Registrar pago', 'Record payment')}
           </Button>
         </FormActions>
       }
@@ -68,23 +69,23 @@ export const SettleSheet: React.FC<SettleSheetProps> = ({ fromName, toName, amou
             {from} <ArrowRight className="w-4 h-4" /> {to}
           </p>
           <p className="text-4xl font-bold tracking-tight mt-1 tabular-nums">{formatCurrency(amount, currency)}</p>
-          <p className="text-xs text-[var(--text-muted)] mt-1">Le avisaremos a {to} por correo.</p>
+          <p className="text-xs text-[var(--text-muted)] mt-1">{tr('Le avisaremos por correo a', 'We will email')} {to}.</p>
         </div>
 
-        <Field label="Nota (opcional)">
+        <Field label={tr('Nota (opcional)', 'Note (optional)')}>
           {(id) => (
             <TextInput
               id={id}
               value={note}
               maxLength={200}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Ej.: SINPE de octubre"
+              placeholder={tr('Ej.: SINPE de octubre', 'E.g.: October transfer')}
               enterKeyHint="done"
             />
           )}
         </Field>
 
-        <Field label="Comprobante (opcional)" error={error || undefined} hint="Foto o PDF, máximo 8 MB.">
+        <Field label={tr('Comprobante (opcional)', 'Proof (optional)')} error={error || undefined} hint={tr('Foto o PDF, máximo 8 MB.', 'Photo or PDF, 8 MB max.')}>
           {() => (
             <>
               <input
@@ -105,7 +106,7 @@ export const SettleSheet: React.FC<SettleSheetProps> = ({ fromName, toName, amou
                   <button
                     onClick={() => setEvidence(null)}
                     className="w-9 h-9 -mr-2 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-coral-500"
-                    aria-label="Quitar comprobante"
+                    aria-label={tr('Quitar comprobante', 'Remove proof')}
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -116,7 +117,7 @@ export const SettleSheet: React.FC<SettleSheetProps> = ({ fromName, toName, amou
                   onClick={() => fileRef.current?.click()}
                   className="w-full min-h-12 rounded-xl border-2 border-dashed border-[var(--glass-border-strong)] text-sm font-semibold text-[var(--text-secondary)] flex items-center justify-center gap-2 hover:border-avocado-400"
                 >
-                  <Paperclip className="w-4 h-4" /> Adjuntar comprobante
+                  <Paperclip className="w-4 h-4" /> {tr('Adjuntar comprobante', 'Attach proof')}
                 </button>
               )}
             </>

@@ -1,5 +1,11 @@
 import React, { useId } from 'react';
-import { ChevronDown, Minus, Plus } from 'lucide-react';
+import { tr } from '../../lib/i18n';
+import { Minus, Plus } from 'lucide-react';
+import { Select } from './Select';
+import { groupsFromChildren } from './selectOptions';
+import { normalizeUnit, UNIT_GROUPS } from '../../lib/units';
+import { CRC_TO_USD_RATE } from '../../utils/formatters';
+import type { CurrencyCode } from '../../types/grocery';
 
 /* ---------------------------------------------------------------------------
    Form building blocks shared by every sheet.
@@ -59,43 +65,91 @@ export const TextArea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
 );
 TextArea.displayName = 'TextArea';
 
-export const SelectInput = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
-  ({ className = '', children, ...rest }, ref) => (
-    <div className="relative">
-      <select ref={ref} className={`${FIELD_BASE} appearance-none pl-3.5 pr-10 ${className}`} {...rest}>
-        {children}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--text-muted)]" />
-    </div>
-  )
-);
-SelectInput.displayName = 'SelectInput';
-
-interface MoneyInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> {
-  value: number | '';
-  onValueChange: (value: number) => void;
-  symbol?: string;
+interface SelectInputProps {
+  value: string;
+  onChange?: (e: { target: { value: string } }) => void;
+  id?: string;
+  disabled?: boolean;
+  className?: string;
+  children?: React.ReactNode;
+  'aria-label'?: string;
+  size?: 'md' | 'sm';
 }
 
-/** Amount field with currency prefix and the numeric keyboard. */
-export const MoneyInput: React.FC<MoneyInputProps> = ({ value, onValueChange, symbol = '₡', className = '', ...rest }) => (
-  <div className="relative">
-    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[15px] font-semibold text-[var(--text-muted)]">
-      {symbol}
-    </span>
-    <input
-      type="number"
-      inputMode="decimal"
-      step="any"
-      min={0}
-      value={value}
-      onChange={(e) => onValueChange(e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)}
-      onFocus={(e) => e.currentTarget.select()}
-      className={`${FIELD_BASE} pl-8 pr-3.5 tabular-nums ${className}`}
-      {...rest}
-    />
-  </div>
+/**
+ * Same markup as a native <select> (<option>/<optgroup> children, onChange with e.target.value),
+ * rendered with the themed dropdown so it looks the same in every browser.
+ */
+export const SelectInput: React.FC<SelectInputProps> = ({ value, onChange, children, ...rest }) => (
+  <Select value={String(value)} onValueChange={(v) => onChange?.({ target: { value: v } })} groups={groupsFromChildren(children)} {...rest} />
 );
+
+interface UnitSelectProps {
+  id?: string;
+  disabled?: boolean;
+  className?: string;
+  'aria-label'?: string;
+  value: string;
+  onValueChange: (unit: string) => void;
+  /** Compact style for dense rows */
+  compact?: boolean;
+}
+
+/** Standard units grouped by kind (quantity, weight, volume…). Any old value is shown normalized. */
+export const UnitSelect: React.FC<UnitSelectProps> = ({ value, onValueChange, compact, className = '', ...rest }) => (
+  <Select
+    value={normalizeUnit(value)}
+    onValueChange={onValueChange}
+    size={compact ? 'sm' : 'md'}
+    className={className}
+    id={rest.id}
+    disabled={rest.disabled}
+    aria-label={rest['aria-label']}
+    groups={UNIT_GROUPS.map((g) => ({
+      label: g.label,
+      options: g.units.map((u) => ({ value: u.value, label: compact ? (u.value === 'm2' ? 'm²' : u.value) : u.label })),
+    }))}
+  />
+);
+
+interface MoneyInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> {
+  /** Amount in colones (how the app stores every amount) */
+  value: number | '';
+  /** Called with the amount converted back to colones */
+  onValueChange: (value: number) => void;
+  /** Shown currency: the field converts colones to dollars and back */
+  currency?: CurrencyCode;
+  /** Text before the symbol, e.g. "−" for discounts */
+  prefix?: string;
+}
+
+/** Amount field with currency prefix and the numeric keyboard. Always reads and writes colones. */
+export const MoneyInput: React.FC<MoneyInputProps> = ({ value, onValueChange, currency = 'CRC', prefix = '', className = '', ...rest }) => {
+  const usd = currency === 'USD';
+  const shown = value === '' ? '' : usd ? Math.round((value / CRC_TO_USD_RATE) * 100) / 100 : value;
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[15px] font-semibold text-[var(--text-muted)]">
+        {prefix}
+        {usd ? '$' : '₡'}
+      </span>
+      <input
+        type="number"
+        inputMode="decimal"
+        step="any"
+        min={0}
+        value={shown}
+        onChange={(e) => {
+          const raw = e.target.value === '' ? 0 : parseFloat(e.target.value) || 0;
+          onValueChange(usd ? Math.round(raw * CRC_TO_USD_RATE * 100) / 100 : raw);
+        }}
+        onFocus={(e) => e.currentTarget.select()}
+        className={`${FIELD_BASE} ${prefix ? 'pl-10' : 'pl-8'} pr-3.5 tabular-nums ${className}`}
+        {...rest}
+      />
+    </div>
+  );
+};
 
 interface StepperProps {
   value: number;
@@ -116,7 +170,7 @@ export const Stepper: React.FC<StepperProps> = ({ value, onChange, min = 0, max 
         onClick={() => set(value - step)}
         disabled={value <= min}
         className="w-12 flex items-center justify-center text-avocado-700 dark:text-avocado-300 hover:bg-[var(--glass-bg-hover)] disabled:opacity-30"
-        aria-label={`Menos ${label ?? ''}`.trim()}
+        aria-label={`${tr('Menos', 'Less')} ${label ?? ''}`.trim()}
       >
         <Minus className="w-4 h-4" />
       </button>
@@ -135,7 +189,7 @@ export const Stepper: React.FC<StepperProps> = ({ value, onChange, min = 0, max 
         onClick={() => set(value + step)}
         disabled={value >= max}
         className="w-12 flex items-center justify-center text-avocado-700 dark:text-avocado-300 hover:bg-[var(--glass-bg-hover)] disabled:opacity-30"
-        aria-label={`Más ${label ?? ''}`.trim()}
+        aria-label={`${tr('Más', 'More')} ${label ?? ''}`.trim()}
       >
         <Plus className="w-4 h-4" />
       </button>

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { tr } from '../lib/i18n';
 import { PiggyBank, Store } from 'lucide-react';
 import { buildPriceComparisons, COMPARISON_WINDOW_DAYS, potentialSavingsThisMonth } from '../lib/priceComparison';
 import { CurrencyCode, Purchase } from '../types/grocery';
@@ -22,23 +23,23 @@ export const StoreComparisonCard: React.FC<StoreComparisonCardProps> = ({ purcha
     <div className="liquid-glass rounded-xl p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
-          <Store className="w-3.5 h-3.5" /> Comparador entre súpers
+          <Store className="w-3.5 h-3.5" /> {tr('Comparar tiendas', 'Compare stores')}
         </h3>
-        <span className="text-[10px] text-[var(--text-muted)]">Últimos {COMPARISON_WINDOW_DAYS} días</span>
+        <span className="text-[10px] text-[var(--text-muted)]">{tr('Últimos', 'Last')} {COMPARISON_WINDOW_DAYS} {tr('días', 'days')}</span>
       </div>
 
       {savings.total > 0 && (
         <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 flex items-center gap-2 text-sm">
           <PiggyBank className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>
-            Si hubieras comprado todo en el más barato, ahorrabas <strong>{formatCurrency(savings.total, currency)}</strong> este mes.
+            {tr('Comprando todo en el más barato, ahorrabas', 'Buying everything at the cheapest store would save')} <strong>{formatCurrency(savings.total, currency)}</strong> {tr('este mes.', 'this month.')}
           </span>
         </div>
       )}
 
       {comparisons.length === 0 ? (
         <p className="text-xs text-[var(--text-muted)]">
-          Cuando compres el mismo producto en al menos dos súpers distintos, aquí verás dónde sale más barato.
+          {tr('Compra el mismo producto en dos tiendas para ver dónde sale más barato.', 'Buy the same product at two stores to see where it is cheaper.')}
         </p>
       ) : (
         <div className="space-y-2">
@@ -48,16 +49,16 @@ export const StoreComparisonCard: React.FC<StoreComparisonCardProps> = ({ purcha
                 <p className="text-sm font-bold truncate">{c.name}</p>
                 {c.spreadPct > 0 && (
                   <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
-                    {c.spreadPct}% más barato en {c.cheapest.store}
+                    {c.spreadPct}% {tr('más barato en', 'cheaper at')} {c.cheapest.store}
                   </span>
                 )}
               </div>
               <table className="w-full text-xs tabular-nums">
                 <thead>
                   <tr className="text-[10px] text-[var(--text-muted)] text-left">
-                    <th className="font-semibold py-0.5">Súper</th>
-                    <th className="font-semibold text-right">Último /{c.unitLabel}</th>
-                    <th className="font-semibold text-right">Promedio /{c.unitLabel}</th>
+                    <th className="font-semibold py-0.5">{tr('Tienda', 'Store')}</th>
+                    <th className="font-semibold text-right">{tr('Último', 'Last')} /{c.unitLabel}</th>
+                    <th className="font-semibold text-right">{tr('Promedio', 'Average')} /{c.unitLabel}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -77,7 +78,7 @@ export const StoreComparisonCard: React.FC<StoreComparisonCardProps> = ({ purcha
               onClick={() => setShowAll((v) => !v)}
               className="w-full min-h-[40px] text-xs font-semibold text-avocado-700 dark:text-avocado-400"
             >
-              {showAll ? 'Ver menos' : `Ver los ${comparisons.length} productos`}
+              {showAll ? tr('Ver menos', 'Show less') : tr(`Ver los ${comparisons.length} productos`, `Show all ${comparisons.length} items`)}
             </button>
           )}
         </div>

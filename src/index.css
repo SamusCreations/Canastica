@@ -318,3 +318,175 @@ select {
     scroll-behavior: auto !important;
   }
 }
+
+/* ============================================================================
+   Motion: page changes, staggered cards, hover lift, taps and feedback.
+   Everything is disabled by the prefers-reduced-motion rule above.
+   ============================================================================ */
+
+@keyframes pageIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes popIn {
+  0% { opacity: 0; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(-14px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes softPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(116, 160, 58, 0.35); }
+  50% { transform: scale(1.03); box-shadow: 0 0 0 8px rgba(116, 160, 58, 0); }
+}
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-12deg); }
+  40% { transform: rotate(10deg); }
+  60% { transform: rotate(-6deg); }
+  80% { transform: rotate(4deg); }
+}
+@keyframes growX {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes navDot {
+  from { opacity: 0; transform: scaleX(0.2); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+
+.animate-page-in { animation: pageIn 0.32s var(--smooth-easing) backwards; }
+.animate-rise-in { animation: riseIn 0.36s var(--smooth-easing) backwards; }
+.animate-pop-in { animation: popIn 0.34s var(--spring-easing) backwards; }
+.animate-slide-in-right { animation: slideInRight 0.26s var(--smooth-easing) backwards; }
+.animate-toast-in { animation: toastIn 0.3s var(--spring-easing) backwards; }
+.animate-soft-pulse { animation: softPulse 2.4s ease-in-out infinite; }
+.animate-wiggle { animation: wiggle 0.6s ease-in-out both; }
+.animate-grow-x { transform-origin: left; animation: growX 0.7s var(--smooth-easing) backwards; }
+
+/* Children of a view enter one after another (cards, rows, sections) */
+.stagger > * { animation: riseIn 0.4s var(--smooth-easing) backwards; }
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: 45ms; }
+.stagger > *:nth-child(3) { animation-delay: 90ms; }
+.stagger > *:nth-child(4) { animation-delay: 135ms; }
+.stagger > *:nth-child(5) { animation-delay: 180ms; }
+.stagger > *:nth-child(6) { animation-delay: 220ms; }
+.stagger > *:nth-child(7) { animation-delay: 260ms; }
+.stagger > *:nth-child(8) { animation-delay: 300ms; }
+.stagger > *:nth-child(n + 9) { animation-delay: 330ms; }
+
+@layer components {
+/* Cards lift a little on hover (pointer devices only) */
+.card,
+.liquid-glass {
+  transition: transform 0.22s var(--smooth-easing), box-shadow 0.22s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .card:hover,
+  .liquid-glass:hover {
+    box-shadow: var(--glass-shadow-elevated);
+  }
+  button.card:hover,
+  a.card:hover,
+  .card.lift:hover {
+    transform: translateY(-2px);
+  }
+}
+
+}
+
+@layer base {
+/* Every button gives a short press feedback */
+button:not(:disabled) {
+  transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+  transition-duration: 0.16s;
+  transition-timing-function: var(--smooth-easing);
+}
+button:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+}
+
+/* Bottom nav: the active tab icon bounces in and gets a small bar */
+.nav-active-icon { animation: popIn 0.34s var(--spring-easing) backwards; }
+.nav-active-bar {
+  position: absolute;
+  top: 0;
+  /* Centered without transform, so the animation can't shift it */
+  left: calc(50% - 14px);
+  width: 28px;
+  height: 3px;
+  border-radius: 0 0 4px 4px;
+  background: #4f7f27;
+  animation: navDot 0.3s var(--smooth-easing) backwards;
+}
+
+/* Lists rendered by React: new rows slide in */
+.list-enter > * { animation: slideInRight 0.24s var(--smooth-easing) backwards; }
+
+@layer base {
+/* Inputs: gentle focus lift */
+input,
+select,
+textarea {
+  transition: border-color 0.15s ease, box-shadow 0.2s ease, background-color 0.15s ease;
+}
+
+}
+
+/* Progress bars fill smoothly whenever their width changes */
+[role='progressbar'] > *,
+.progress-fill {
+  transition: width 0.6s var(--smooth-easing);
+}
+
+/* Dropdown and calendar popovers open with a small scale + fade */
+@keyframes popMenu {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-pop-menu { animation: popMenu 0.16s var(--smooth-easing) backwards; transform-origin: var(--radix-popper-transform-origin, top); }
+
+/* react-day-picker themed with the app palette (light and dark) */
+.canastica-calendar .rdp-root {
+  --rdp-accent-color: #4f7f27;
+  --rdp-accent-background-color: #e4efd0;
+  --rdp-day-height: 40px;
+  --rdp-day-width: 40px;
+  --rdp-day_button-height: 38px;
+  --rdp-day_button-width: 38px;
+  --rdp-day_button-border-radius: 12px;
+  --rdp-today-color: #4f7f27;
+  --rdp-nav-height: 2.5rem;
+  font-size: 14px;
+}
+html.dark .canastica-calendar .rdp-root {
+  --rdp-accent-color: #90b454;
+  --rdp-accent-background-color: rgba(116, 160, 58, 0.18);
+  --rdp-today-color: #aecd78;
+}
+.canastica-calendar .rdp-selected .rdp-day_button {
+  background: var(--rdp-accent-color);
+  color: #fff;
+  border-color: var(--rdp-accent-color);
+  font-weight: 700;
+}
+html.dark .canastica-calendar .rdp-selected .rdp-day_button { color: #17270b; }
+.canastica-calendar .rdp-day_button:hover:not([disabled]) { background: var(--glass-bg-hover); }
+.canastica-calendar .rdp-caption_label { font-weight: 700; text-transform: capitalize; }
+.canastica-calendar .rdp-weekday { text-transform: capitalize; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.canastica-calendar .rdp-chevron { fill: var(--rdp-accent-color); }
+.canastica-calendar .rdp-dropdown_root { border-radius: 10px; }
+.canastica-calendar select.rdp-dropdown { background: var(--bg-primary); color: var(--text-primary); }

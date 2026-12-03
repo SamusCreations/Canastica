@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { tr } from './i18n';
 import { getServiceWorkerRegistration, isIos, isStandalone } from './pwa';
 import { devLog } from './devConsole';
 
@@ -20,13 +21,14 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   inbound_invoices: true,
 };
 
-export const NOTIFICATION_KIND_LABELS: Record<NotificationKind, string> = {
-  list_added: 'Alguien agregó algo a la lista',
-  price_alerts: 'Subidas de precio',
-  restock: 'Productos por acabarse',
-  summary: 'Resumen semanal o mensual',
-  inbound_invoices: 'Facturas nuevas por correo',
-};
+export const notificationKindLabel = (kind: NotificationKind): string =>
+  ({
+    list_added: tr('Alguien agregó algo a la lista', 'Someone added to the list'),
+    price_alerts: tr('Subidas de precio', 'Price increases'),
+    restock: tr('Productos por acabarse', 'Items running out'),
+    summary: tr('Resumen semanal o mensual', 'Weekly or monthly summary'),
+    inbound_invoices: tr('Facturas nuevas por correo', 'New invoices by email'),
+  })[kind];
 
 export const NOTIFY_FUNCTION_NAME = 'notify';
 

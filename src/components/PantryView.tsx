@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { tr } from '../lib/i18n';
 import {
   AlertTriangle,
   Archive,
@@ -50,7 +51,7 @@ export const PantryView: React.FC<PantryViewProps> = ({
   );
 
   return (
-    <div className="space-y-3.5">
+    <div className="stagger space-y-3.5">
       {/* Unified Minimalist Filter & Expiry Alert Bar */}
       <div className="liquid-glass rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
         {/* Left: Storage Location Filter Pills */}
@@ -70,7 +71,7 @@ export const PantryView: React.FC<PantryViewProps> = ({
               {loc === 'Dry Pantry' && <Archive className="w-3.5 h-3.5" />}
               {loc === 'Household' && <Sparkles className="w-3.5 h-3.5" />}
               <span>
-                {loc === 'All' ? `Toda (${activeItems.length})` : translateStorage(loc, lang)}
+                {loc === 'All' ? `${tr('Toda', 'All')} (${activeItems.length})` : translateStorage(loc, lang)}
               </span>
             </button>
           ))}
@@ -80,7 +81,7 @@ export const PantryView: React.FC<PantryViewProps> = ({
         {expiringSoonItems.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5" /> Por vencer (≤3d):
+              <AlertTriangle className="w-3.5 h-3.5" /> {tr('Por vencer (≤3d):', 'Expiring (≤3d):')}
             </span>
             {expiringSoonItems.map((exp) => {
               const daysLeft = getDaysUntilExpiry(exp.estimatedExpiryDate);
@@ -89,7 +90,7 @@ export const PantryView: React.FC<PantryViewProps> = ({
                   key={exp.id}
                   className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-[11px] font-semibold"
                 >
-                  {exp.name} ({daysLeft <= 0 ? 'Hoy' : `${daysLeft}d`})
+                  {exp.name} ({daysLeft <= 0 ? tr('Hoy', 'Today') : `${daysLeft}d`})
                 </span>
               );
             })}
@@ -140,13 +141,13 @@ export const PantryView: React.FC<PantryViewProps> = ({
                 >
                   <span className="flex items-center gap-1 font-medium truncate">
                     <Calendar className="w-3 h-3 text-avocado-600 dark:text-avocado-400 shrink-0" />
-                    Vence: {item.estimatedExpiryDate}
+                    {tr('Vence:', 'Expires:')} {item.estimatedExpiryDate}
                   </span>
                   <span className="font-bold shrink-0 ml-1">
                     {daysToExpiry <= 0
-                      ? 'Vencido'
+                      ? tr('Vencido', 'Expired')
                       : daysToExpiry <= 3
-                      ? `¡${daysToExpiry}d!`
+                      ? tr(`¡${daysToExpiry}d!`, `${daysToExpiry}d!`)
                       : `${daysToExpiry}d`}
                   </span>
                 </div>
@@ -154,7 +155,7 @@ export const PantryView: React.FC<PantryViewProps> = ({
                 {/* Remaining Stock Bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between text-[11px]">
-                    <span className="text-[var(--text-muted)]">Reserva estimada</span>
+                    <span className="text-[var(--text-muted)]">{tr('Queda aprox.', 'About left')}</span>
                     <span className="font-bold text-avocado-600 dark:text-avocado-400">
                       {item.remainingPercentage}%
                     </span>
@@ -176,13 +177,13 @@ export const PantryView: React.FC<PantryViewProps> = ({
                   onClick={() => onPantryFeedback(item.id, item.canonicalName, 'ran_out')}
                   className="flex-1 py-1 rounded-md text-[10px] font-bold bg-rose-500/12 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 flex items-center justify-center gap-1 transition"
                 >
-                  <Flame className="w-3 h-3" /> Se acabó
+                  <Flame className="w-3 h-3" /> {tr('Se acabó', 'Ran out')}
                 </button>
                 <button
                   onClick={() => onPantryFeedback(item.id, item.canonicalName, 'still_have_some')}
                   className="flex-1 py-1 rounded-md text-[10px] font-bold bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center gap-1 transition"
                 >
-                  <CheckCircle2 className="w-3 h-3" /> Aún queda
+                  <CheckCircle2 className="w-3 h-3" /> {tr('Aún queda', 'Still have some')}
                 </button>
               </div>
             </div>

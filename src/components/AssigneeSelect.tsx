@@ -1,4 +1,6 @@
 import React from 'react';
+import { Select } from './ui/Select';
+import { useLang } from '../lib/i18n';
 import { User, Users } from 'lucide-react';
 import type { HouseholdMember } from '../types/grocery';
 
@@ -20,6 +22,7 @@ export const AssigneeSelect: React.FC<AssigneeSelectProps> = ({
   onChange,
   className = '',
 }) => {
+  const en = useLang() === 'en';
   const value = isShared ? 'shared' : assignedTo ?? '';
   return (
     <label
@@ -30,19 +33,17 @@ export const AssigneeSelect: React.FC<AssigneeSelectProps> = ({
       } ${className}`}
     >
       {isShared ? <Users className="w-3 h-3" /> : <User className="w-3 h-3" />}
-      <select
+      <Select
+        variant="inline"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="bg-transparent outline-none cursor-pointer max-w-[8.5rem] truncate"
-        aria-label="Asignar producto"
-      >
-        <option value="shared">Compartido (hogar)</option>
-        {members.map((m) => (
-          <option key={m.id} value={m.id}>
-            Personal: {m.name.split(' ')[0]}
-          </option>
-        ))}
-      </select>
+        onValueChange={onChange}
+        className="max-w-[8.5rem] text-[10px]"
+        aria-label={en ? 'Assign item' : 'Asignar producto'}
+        options={[
+          { value: 'shared', label: en ? 'Shared (household)' : 'Compartido (hogar)' },
+          ...members.map((m) => ({ value: m.id, label: `Personal: ${m.name.split(' ')[0]}` })),
+        ]}
+      />
     </label>
   );
 };

@@ -3,6 +3,7 @@
 // ============================================================================
 
 import { createClient, FunctionsHttpError, SupabaseClient } from '@supabase/supabase-js';
+import { tr } from '../lib/i18n';
 import { normalizeReceiptProduct, normalizeToBaseUnit } from '../lib/restockEngine';
 import {
   reconcileReceipt,
@@ -17,6 +18,7 @@ import {
   PurchaseItem,
   RestockPrediction,
   ShoppingListItem,
+  ALL_CATEGORIES,
 } from '../types/grocery';
 import { formatCurrency, translateCategory } from '../utils/formatters';
 import {
@@ -24,10 +26,10 @@ import {
   getCurrentMonthPrefix,
   getPreviousMonthPrefix,
   getTodayIso,
-  monthLabel,
   monthName,
 } from '../utils/dates';
 import { devLog, setDevStatus, type DevStatus } from '../lib/devConsole';
+import { buildPriceComparisons, COMPARISON_WINDOW_DAYS } from '../lib/priceComparison';
 
 export interface CloudConfig {
   supabaseUrl: string;
@@ -117,9 +119,9 @@ export function hasAiQuotaLeft(): boolean {
 
 export function describeAiQuota(q: AiQuota | null): string {
   if (!q) return '';
-  if (q.exempt) return 'Consultas de IA sin límite';
-  if (q.remaining <= 0) return `Llegaste al límite de ${q.limit} consultas de IA por hoy. Vuelve a intentarlo mañana.`;
-  return `Te quedan ${q.remaining} de ${q.limit} consultas de IA hoy`;
+  if (q.exempt) return tr('Consultas de IA sin límite', 'Unlimited AI requests');
+  if (q.remaining <= 0) return tr(`Llegaste al límite de ${q.limit} consultas de IA por hoy. Vuelve a intentarlo mañana.`, `You reached today's limit of ${q.limit} AI requests. Try again tomorrow.`);
+  return tr(`Te quedan ${q.remaining} de ${q.limit} consultas de IA hoy`, `${q.remaining} of ${q.limit} AI requests left today`);
 }
 
 export async function refreshAiQuota(): Promise<void> {
@@ -165,21 +167,21 @@ export async function loadDevStatus(): Promise<DevStatus> {
   return status;
 }
 
-const AI_BUSY_MESSAGE =
-  'El servicio de lectura está ocupado. Inténtalo en unos minutos o regístrala a mano.';
-const AI_GENERIC_MESSAGE =
-  'No se pudo leer la factura en este momento. Inténtalo más tarde o regístrala a mano.';
+const aiBusyMessage = () =>
+  tr('El servicio de lectura está ocupado. Inténtalo en unos minutos o regístrala a mano.', 'The reading service is busy. Try again in a few minutes or enter it by hand.');
+const aiGenericMessage = () =>
+  tr('No se pudo leer la factura en este momento. Inténtalo más tarde o regístrala a mano.', 'The receipt could not be read right now. Try later or enter it by hand.');
 
 // Only fixed Spanish texts reach the UI: never raw server messages, model names or secrets
 function describeGeminiError(code: unknown, status?: number): string {
   if (status === 401 || code === 'unauthorized') {
-    return 'Tu sesión expiró; vuelve a iniciar sesión.';
+    return tr('Tu sesión expiró; vuelve a iniciar sesión.', 'Your session expired; sign in again.');
   }
-  if (code === 'AI_QUOTA') return describeAiQuota(aiQuota) || 'Llegaste al límite de consultas de IA por hoy. Vuelve a intentarlo mañana.';
-  if (code === 'too_large') return 'La imagen es demasiado grande. Prueba con otra foto.';
-  if (code === 'busy' || status === 429 || status === 503) return AI_BUSY_MESSAGE;
-  if (code === 'offline') return 'Sin conexión a internet. Revisa tu conexión e inténtalo de nuevo.';
-  return AI_GENERIC_MESSAGE;
+  if (code === 'AI_QUOTA') return describeAiQuota(aiQuota) || tr('Llegaste al límite de consultas de IA por hoy. Vuelve a intentarlo mañana.', 'You reached today’s AI limit. Try again tomorrow.');
+  if (code === 'too_large') return tr('La imagen es demasiado grande. Prueba con otra foto.', 'The image is too large. Try another photo.');
+  if (code === 'busy' || status === 429 || status === 503) return aiBusyMessage();
+  if (code === 'offline') return tr('Sin conexión a internet. Revisa tu conexión e inténtalo de nuevo.', 'No internet connection. Check it and try again.');
+  return aiGenericMessage();
 }
 
 async function invokeGeminiJSON<T>(action: string, payload: Record<string, unknown>): Promise<T | null> {
@@ -241,17 +243,7 @@ export type ScannedReceiptResult = Omit<ExtractedReceipt, 'items' | 'blurryAdvic
   items: ScannedReceiptItem[];
 };
 
-const VALID_CATEGORIES: GroceryCategory[] = [
-  'Dairy & Eggs',
-  'Meat & Poultry',
-  'Produce',
-  'Bakery',
-  'Pantry Staples',
-  'Beverages',
-  'Snacks',
-  'Cleaning & Home',
-  'Personal Care',
-];
+const VALID_CATEGORIES: GroceryCategory[] = ALL_CATEGORIES;
 
 /** Downscales big camera photos before reading them: faster upload, fewer failures. */
 export async function shrinkImageDataUrl(dataUrl: string, maxSide = 2000, quality = 0.85): Promise<string> {
@@ -330,7 +322,7 @@ export async function scanReceiptImageWithAI(
   return {
     isBlurry: true,
     aiUnavailable: true,
-    blurryAdvice: getLastGeminiError() ?? AI_GENERIC_MESSAGE,
+    blurryAdvice: getLastGeminiError() ?? aiGenericMessage(),
     supermarket: '',
     purchaseDate: getTodayIso(),
     dateSource: 'none',
@@ -577,126 +569,139 @@ export async function answerHouseholdQuestion(
     predictions: RestockPrediction[];
   }
 ): Promise<string> {
-  const q = question.toLowerCase().trim();
+  const q = question
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .trim();
   const cur = context.household.currency || 'CRC';
   const lang = context.household.language || 'es';
-
-  // 1. "¿Cuánto gastamos en carne en septiembre?"
-  if (
-    q.includes('carne') ||
-    q.includes('meat') ||
-    q.includes('pollo') ||
-    q.includes('septiembre') ||
-    q.includes('september')
-  ) {
-    const septPurchases = context.purchases.filter((p) => p.purchaseDate.startsWith(getPreviousMonthPrefix()));
-    const septMeatItems = septPurchases
+  const en = lang === 'en';
+  const has = (...words: string[]) => words.some((w) => q.includes(w));
+  const money = (v: number) => `**${formatCurrency(v, cur)}**`;
+  const thisMonth = getCurrentMonthPrefix();
+  const lastMonth = getPreviousMonthPrefix();
+  const sumMonth = (prefix: string, filter?: (i: PurchaseItem) => boolean) =>
+    context.purchases
+      .filter((p) => p.purchaseDate.startsWith(prefix))
       .flatMap((p) => p.items)
-      .filter((i) => i.category === 'Meat & Poultry');
-    const septMeatTotal = septMeatItems.reduce((s, i) => s + i.totalPrice, 0);
-
-    const octPurchases = context.purchases.filter((p) => p.purchaseDate.startsWith(getCurrentMonthPrefix()));
-    const octMeatTotal = octPurchases
-      .flatMap((p) => p.items)
-      .filter((i) => i.category === 'Meat & Poultry')
+      .filter((i) => (filter ? filter(i) : true))
       .reduce((s, i) => s + i.totalPrice, 0);
 
-    return (
-      `En **${monthLabel(getPreviousMonthPrefix()).toLowerCase()}**, el hogar gastó **${formatCurrency(septMeatTotal, cur)}** en **Carnes y Aves** a través de ${septMeatItems.length} registros:\n` +
-      septMeatItems
-        .map(
-          (i) =>
-            `• **${i.normalizedName}** (${i.supermarket}, ${i.purchaseDate}): **${formatCurrency(i.totalPrice, cur)}**`
-        )
-        .join('\n') +
-      `\n\nEn comparación, en lo que va de **${monthLabel(getCurrentMonthPrefix()).toLowerCase()}** el gasto en Carnes y Aves es de **${formatCurrency(octMeatTotal, cur)}**.`
-    );
+  // 1. Spending on a category ("¿Cuánto gastamos en carne?")
+  const CATEGORY_WORDS: [GroceryCategory, string[]][] = [
+    ['Meat & Poultry', ['carne', 'pollo', 'cerdo', 'meat', 'chicken', 'beef', 'pork']],
+    ['Dairy & Eggs', ['leche', 'lacteo', 'queso', 'huevo', 'dairy', 'milk', 'cheese', 'egg']],
+    ['Produce', ['fruta', 'verdura', 'vegetal', 'fruit', 'vegetable', 'produce']],
+    ['Bakery', ['panaderia', ' pan', 'bread', 'bakery']],
+    ['Beverages', ['bebida', 'cafe', 'drink', 'coffee', 'beverage']],
+    ['Snacks', ['snack', 'golosina', 'dulce', 'candy']],
+    ['Cleaning & Home', ['limpieza', 'detergente', 'cleaning']],
+    ['Personal Care', ['cuidado personal', 'higiene', 'personal care']],
+    ['Hardware & Tools', ['ferreteria', 'herramienta', 'hardware', 'tool']],
+    ['Technology', ['tecnologia', 'electronica', 'technology', 'electronics']],
+    ['Clothing & Shoes', ['ropa', 'zapato', 'clothing', 'clothes', 'shoes']],
+    ['Pharmacy & Health', ['farmacia', 'medicina', 'salud', 'pharmacy', 'medicine', 'health']],
+  ];
+  const asksSpend = has('cuanto', 'gast', 'how much', 'spend', 'spent');
+  const category = CATEGORY_WORDS.find(([, words]) => words.some((w) => q.includes(w)))?.[0];
+  if (asksSpend && category) {
+    const inCat = (i: PurchaseItem) => i.category === category;
+    const now = sumMonth(thisMonth, inCat);
+    const before = sumMonth(lastMonth, inCat);
+    const name = translateCategory(category, lang);
+    const top = context.purchases
+      .filter((p) => p.purchaseDate.startsWith(thisMonth))
+      .flatMap((p) => p.items)
+      .filter(inCat)
+      .sort((a, b) => b.totalPrice - a.totalPrice)
+      .slice(0, 3);
+    const lines = top.map((i) => `• ${i.normalizedName} (${i.supermarket}): ${money(i.totalPrice)}`).join('\n');
+    return en
+      ? `**${name}**: ${money(now)} in ${monthName(thisMonth, 'en')} and ${money(before)} in ${monthName(lastMonth, 'en')}.` +
+          (lines ? `\n\nTop items this month:\n${lines}` : '')
+      : `**${name}**: ${money(now)} en ${monthName(thisMonth, 'es')} y ${money(before)} en ${monthName(lastMonth, 'es')}.` +
+          (lines ? `\n\nLo más caro este mes:\n${lines}` : '');
   }
 
-  // 2. "¿Cuál fue la compra más cara del año?"
-  if (
-    q.includes('cara') ||
-    q.includes('grande') ||
-    q.includes('expensive') ||
-    q.includes('mayor')
-  ) {
-    const sorted = [...context.purchases].sort((a, b) => b.totalAmount - a.totalAmount);
+  // 2. Most expensive purchase of the year
+  if (has('cara', 'caro', 'grande', 'mayor', 'expensive', 'biggest', 'largest')) {
+    const year = getTodayIso().slice(0, 4);
+    const sorted = context.purchases
+      .filter((p) => p.purchaseDate.startsWith(year))
+      .sort((a, b) => b.totalAmount - a.totalAmount);
     const top = sorted[0];
-    if (!top) return 'Aún no hay compras registradas.';
-    const buyer =
-      context.household.members.find((m) => m.id === top.createdBy)?.name || 'Miembro';
-    const second = sorted[1];
-    return (
-      `La **compra más cara del año** fue de **${formatCurrency(top.totalAmount, cur)}** en **${top.supermarket}** el **${top.purchaseDate}**, pagada por **${buyer}**.\n\n` +
-      `**Principales productos de esa factura:**\n` +
-      top.items
-        .slice(0, 4)
-        .map((i) => `• ${i.normalizedName}: **${formatCurrency(i.totalPrice, cur)}**`)
-        .join('\n') +
-      (second
-        ? `\n\nLa segunda compra más alta fue de **${formatCurrency(second.totalAmount, cur)}** en **${second.supermarket}** el ${second.purchaseDate}.`
-        : '')
-    );
+    if (!top) return en ? 'There are no purchases this year yet.' : 'Aún no hay compras este año.';
+    const buyer = context.household.members.find((m) => m.id === top.createdBy)?.name || (en ? 'a member' : 'un miembro');
+    const items = top.items
+      .slice()
+      .sort((a, b) => b.totalPrice - a.totalPrice)
+      .slice(0, 3)
+      .map((i) => `• ${i.normalizedName}: ${money(i.totalPrice)}`)
+      .join('\n');
+    return en
+      ? `Most expensive purchase of ${year}: ${money(top.totalAmount)} at **${top.supermarket}** on ${top.purchaseDate}, paid by ${buyer}.` +
+          (items ? `\n\n${items}` : '')
+      : `La compra más cara de ${year}: ${money(top.totalAmount)} en **${top.supermarket}** el ${top.purchaseDate}, pagó ${buyer}.` +
+          (items ? `\n\n${items}` : '');
   }
 
-  // 3. Comparador de supermercados
-  if (
-    q.includes('barato') ||
-    q.includes('supermercado') ||
-    q.includes('ahorr') ||
-    q.includes('cheapest') ||
-    q.includes('compar')
-  ) {
-    return (
-      `Según el historial de precios por unidad base en **PriceSmart**, **Walmart**, **MasxMenos** y **Auto Mercado**:\n\n` +
-      `• **PriceSmart** ofrece el menor precio en proteínas y volumen: **Pechuga de Pollo** (${formatCurrency(5400, cur)}/kg vs. ${formatCurrency(6400, cur)}/kg en Auto Mercado — **16% de ahorro**) y **Huevos** (${formatCurrency(148, cur)}/unid vs. ${formatCurrency(180, cur)}/unid).\n` +
-      `• **Walmart** tiene el mejor precio en **Leche** (${formatCurrency(920, cur)} por 900ml) y **Café 1820** (${formatCurrency(5650, cur)} por 500g).\n` +
-      `• Comprar tu lista activa en **Walmart + PriceSmart** te ahorra aprox. **${formatCurrency(8900, cur)}** esta semana.`
-    );
+  // 3. Where something is cheapest, from the household's own receipts
+  if (has('barat', 'ahorr', 'compar', 'cheap', 'save', 'where')) {
+    const fold = (v: string) => v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const comparisons = buildPriceComparisons(context.purchases).filter((c) => c.stores.length > 1);
+    const mentioned = comparisons.filter((c) => q.includes(fold(c.name)));
+    const pick = (mentioned.length > 0 ? mentioned : comparisons).slice(0, 4);
+    if (pick.length === 0) {
+      return en
+        ? 'I need the same product bought in two stores to compare prices.'
+        : 'Necesito el mismo producto comprado en dos tiendas para comparar.';
+    }
+    const lines = pick
+      .map((c) => {
+        const dearest = c.stores[c.stores.length - 1];
+        return (
+          `• **${c.name}**: ${c.cheapest.store} ${money(c.cheapest.avgPrice)}/${c.unitLabel}` +
+          (dearest && dearest.store !== c.cheapest.store ? ` (${dearest.store} ${formatCurrency(dearest.avgPrice, cur)})` : '')
+        );
+      })
+      .join('\n');
+    return en
+      ? `Cheapest store, last ${COMPARISON_WINDOW_DAYS} days:\n${lines}`
+      : `Dónde sale más barato (últimos ${COMPARISON_WINDOW_DAYS} días):\n${lines}`;
   }
 
-  // 4. Productos por agotarse / vencer
-  if (
-    q.includes('agot') ||
-    q.includes('falta') ||
-    q.includes('repon') ||
-    q.includes('venc') ||
-    q.includes('despensa') ||
-    q.includes('low')
-  ) {
-    const lowList = context.predictions.slice(0, 4);
-    const expiring = context.pantry.filter((p) => p.estimatedExpiryDate <= addDaysIso(getTodayIso(), 4));
-    return (
-      `**Productos próximos a agotarse (Predicción IA):**\n` +
-      lowList
-        .map(
-          (r) =>
-            `• **${r.canonicalName}**: quedan ~**${Math.round(r.estimatedDaysRemaining)} días** (ritmo: ${r.weightedDailyRate} ${r.baseUnit}/día, última compra: ${r.lastPurchaseDisplayQty} el ${r.lastPurchaseDate})`
-        )
-        .join('\n') +
-      `\n\n**Productos por vencer pronto en la Despensa Virtual:**\n` +
-      expiring
-        .map(
-          (p) => `• **${p.name}**): vence el **${p.estimatedExpiryDate}**`
-        )
-        .join('\n')
-    );
+  // 4. Running out / expiring
+  if (has('agot', 'acab', 'falta', 'repon', 'venc', 'despensa', 'low', 'run', 'soon', 'expir')) {
+    const days = (n: number) => Math.max(0, Math.round(n));
+    const low = context.predictions
+      .slice(0, 4)
+      .map((r) => `• **${r.canonicalName}**: ~${days(r.estimatedDaysRemaining)} ${en ? 'days' : 'días'}`)
+      .join('\n');
+    const exp = context.pantry
+      .filter((p) => p.status !== 'ran_out' && p.estimatedExpiryDate <= addDaysIso(getTodayIso(), 4))
+      .slice(0, 4)
+      .map((p) => `• **${p.name}**: ${p.estimatedExpiryDate}`)
+      .join('\n');
+    if (!low && !exp) return en ? 'Nothing is about to run out.' : 'Nada está por acabarse.';
+    return [low && (en ? `**Running out soon**\n${low}` : `**Se acaba pronto**\n${low}`), exp && (en ? `**Expiring soon**\n${exp}` : `**Vence pronto**\n${exp}`)]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
-  const octTotal = context.purchases
-    .filter((p) => p.purchaseDate.startsWith(getCurrentMonthPrefix()))
+  // Fallback: this month's summary
+  const nowTotal = context.purchases
+    .filter((p) => p.purchaseDate.startsWith(thisMonth))
     .reduce((s, p) => s + p.totalAmount, 0);
-  const septTotal = context.purchases
-    .filter((p) => p.purchaseDate.startsWith(getPreviousMonthPrefix()))
-    .reduce((s, p) => s + p.totalAmount, 0);
-
-  return lang === 'en'
-    ? `Snapshot for **${context.household.name}**: ${monthName(getCurrentMonthPrefix(), 'en')} spent is **${formatCurrency(octTotal, cur)}** of **${formatCurrency(context.household.monthlyBudget, cur)}**.`
-    : `Resumen actual de **${context.household.name}**:\n\n` +
-        `• **Gasto de ${monthLabel(getCurrentMonthPrefix())}:** **${formatCurrency(octTotal, cur)}** de tu presupuesto de **${formatCurrency(context.household.monthlyBudget, cur)}** (${Math.round((octTotal / context.household.monthlyBudget) * 100)}%).\n` +
-        `• **Total de ${monthLabel(getPreviousMonthPrefix())}:** **${formatCurrency(septTotal, cur)}**.\n` +
-        `• **Reposición más urgente:** **${context.predictions[0]?.canonicalName || 'Leche'}** (~${Math.round(context.predictions[0]?.estimatedDaysRemaining ?? 2)} días restantes).\n\n` +
-        `Puedes preguntarme: *"¿Cuánto gastamos en carne en septiembre?"*, *"¿Cuál fue la compra más cara del año?"* o *"¿En qué supermercado sale más barato el pollo y la leche?"*`;
+  const pct = Math.round((nowTotal / Math.max(1, context.household.monthlyBudget)) * 100);
+  const urgent = context.predictions[0];
+  return en
+    ? `${monthName(thisMonth, 'en')}: ${money(nowTotal)} of ${money(context.household.monthlyBudget)} (${pct}%).` +
+        (urgent ? `\nRuns out first: **${urgent.canonicalName}**.` : '') +
+        `\n\nTry: "How much did we spend on meat?" or "Where is milk cheapest?"`
+    : `${monthName(thisMonth, 'es')}: ${money(nowTotal)} de ${money(context.household.monthlyBudget)} (${pct}%).` +
+        (urgent ? `\nSe acaba primero: **${urgent.canonicalName}**.` : '') +
+        `\n\nPrueba: "¿Cuánto gastamos en carne?" o "¿Dónde sale más barata la leche?"`;
 }
 
 export { normalizeToBaseUnit, normalizeReceiptProduct };

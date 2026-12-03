@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { getAppLanguage, tr } from '../lib/i18n';
 import { receiptFileKind } from '../utils/receiptFile';
+import { openFileViewer } from '../lib/fileViewer';
 import { ChevronDown, FileText, Pencil, Store, Trash2 } from 'lucide-react';
-import { CurrencyCode, HouseholdMember, Purchase } from '../types/grocery';
+import { CurrencyCode, HouseholdMember, Purchase, purchaseTypeLabel } from '../types/grocery';
 import { formatCurrency } from '../utils/formatters';
 import { InboundFile } from '../services/inboundInvoicesService';
 import { InvoiceFilesList } from './InvoiceFilesList';
@@ -41,33 +43,37 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
     purchase.taxes > 0 &&
     (purchase.notes?.includes('IVA incluido') || Math.abs(purchase.subtotal - purchase.discounts - purchase.totalAmount) <= 2);
   const kind = purchase.receiptImageUrl ? receiptFileKind(purchase.receiptImageUrl) : null;
+  const receiptName = `${tr('Factura', 'Receipt')} ${purchase.supermarket} ${purchase.purchaseDate}.${kind === 'xml' ? 'xml' : kind === 'pdf' ? 'pdf' : 'jpg'}`;
 
   const photo = (
     <div className="rounded-2xl bg-[var(--glass-bg-subtle)] border border-[var(--glass-border)] p-2 flex flex-col items-center gap-2">
       {purchase.receiptImageUrl && kind !== 'image' ? (
-        <a
-          href={purchase.receiptImageUrl}
-          target="_blank"
-          rel="noreferrer"
+        <button
+          type="button"
+          onClick={() => openFileViewer({ url: purchase.receiptImageUrl, name: receiptName })}
           className="py-8 flex flex-col items-center gap-2 text-sm font-semibold text-avocado-700 dark:text-avocado-300"
         >
           <FileText className="w-10 h-10" />
-          {kind === 'xml' ? 'Abrir factura electrónica (XML)' : 'Abrir factura en PDF'}
-        </a>
+          {kind === 'xml' ? tr('Ver factura electrónica', 'View e-invoice') : tr('Ver PDF', 'View PDF')}
+        </button>
       ) : purchase.receiptImageUrl ? (
-        <a href={purchase.receiptImageUrl} target="_blank" rel="noreferrer" title="Abrir la foto completa">
+        <button
+          type="button"
+          onClick={() => openFileViewer({ url: purchase.receiptImageUrl, name: receiptName })}
+          title={tr('Ver la foto completa', 'View full photo')}
+        >
           <img
             src={purchase.receiptImageUrl}
-            alt={`Factura ${purchase.supermarket}`}
+            alt={`${tr('Factura', 'Receipt')} ${purchase.supermarket}`}
             className="max-w-full max-h-[60vh] object-contain rounded-xl"
           />
-        </a>
+        </button>
       ) : (
-        <p className="py-8 text-sm text-[var(--text-muted)]">Sin imagen de la factura</p>
+        <p className="py-8 text-sm text-[var(--text-muted)]">{tr('Sin imagen de la factura', 'No receipt image')}</p>
       )}
       {invoiceFiles && invoiceFiles.length > 0 && onOpenInvoiceFile && (
         <div className="w-full px-1 pb-1">
-          <p className="text-xs font-semibold text-[var(--text-secondary)]">Archivos originales del correo</p>
+          <p className="text-xs font-semibold text-[var(--text-secondary)]">{tr('Archivos originales del correo', 'Original email files')}</p>
           <InvoiceFilesList files={invoiceFiles} onOpen={onOpenInvoiceFile} />
         </div>
       )}
@@ -78,18 +84,18 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
     <Sheet
       onClose={onClose}
       title={purchase.supermarket}
-      subtitle={`${purchase.purchaseDate} · pagó ${buyer?.name.split(' ')[0] || 'un miembro'}`}
+      subtitle={`${purchaseTypeLabel(purchase.purchaseType, getAppLanguage())} · ${purchase.purchaseDate} · ${tr('pagó', 'paid by')} ${buyer?.name.split(' ')[0] || tr('un miembro', 'a member')}`}
       icon={<Store className="w-5 h-5" />}
       size="lg"
       footer={
         confirmingDelete && onDelete ? (
           <div className="space-y-3">
             <p className="text-sm">
-              ¿Eliminar esta compra de <strong>{formatCurrency(purchase.totalAmount, currency)}</strong>? No se puede deshacer.
+              {tr('¿Eliminar esta compra de', 'Delete this purchase of')} <strong>{formatCurrency(purchase.totalAmount, currency)}</strong>? {tr('No se puede deshacer.', 'It cannot be undone.')}
             </p>
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
               <Button variant="secondary" size="lg" onClick={() => setConfirmingDeleteId(null)}>
-                Cancelar
+                {tr('Cancelar', 'Cancel')}
               </Button>
               <Button
                 size="lg"
@@ -99,21 +105,21 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
                   onDelete(purchase);
                 }}
               >
-                <Trash2 className="w-4 h-4" /> Sí, eliminar
+                <Trash2 className="w-4 h-4" /> {tr('Sí, eliminar', 'Yes, delete')}
               </Button>
             </div>
           </div>
         ) : onEdit || onDelete ? (
           <div className="flex gap-2">
             {onDelete && (
-              <Button variant="danger" size="lg" onClick={() => setConfirmingDeleteId(purchase.id)} aria-label="Eliminar compra">
+              <Button variant="danger" size="lg" onClick={() => setConfirmingDeleteId(purchase.id)} aria-label={tr('Eliminar compra', 'Delete purchase')}>
                 <Trash2 className="w-5 h-5" />
-                <span className="hidden sm:inline">Eliminar</span>
+                <span className="hidden sm:inline">{tr('Eliminar', 'Delete')}</span>
               </Button>
             )}
             {onEdit && (
               <Button size="lg" className="flex-1 sm:flex-none sm:ml-auto" onClick={() => onEdit(purchase)}>
-                <Pencil className="w-4 h-4" /> Editar compra
+                <Pencil className="w-4 h-4" /> {tr('Editar compra', 'Edit purchase')}
               </Button>
             )}
           </div>
@@ -128,7 +134,7 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
             <details className="md:hidden group rounded-2xl border border-[var(--glass-border)]">
               <summary className="list-none cursor-pointer min-h-12 px-4 flex items-center justify-between text-sm font-semibold">
                 <span className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-avocado-600" /> Ver la factura original
+                  <FileText className="w-4 h-4 text-avocado-600" /> {tr('Ver la factura original', 'View the original receipt')}
                 </span>
                 <ChevronDown className="w-4 h-4 text-[var(--text-muted)] transition group-open:rotate-180" />
               </summary>
@@ -137,7 +143,7 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
           )}
 
           <section>
-            <h3 className="text-sm font-bold mb-1">Productos ({purchase.items.length})</h3>
+            <h3 className="text-sm font-bold mb-1">{tr('Productos', 'Items')} ({purchase.items.length})</h3>
             <ul className="divide-y divide-[var(--glass-border)]">
               {purchase.items.map((item) => {
                 const owner = item.isShared ? null : members.find((m) => m.id === (item.assignedTo ?? purchase.createdBy));
@@ -146,8 +152,8 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
                     <div className="min-w-0">
                       <p className="text-[15px] font-medium truncate">{item.normalizedName}</p>
                       <p className="text-xs text-[var(--text-muted)]">
-                        {item.quantity} {item.unit} · {formatCurrency(item.unitPrice, currency)} c/u
-                        {owner ? ` · de ${owner.name.split(' ')[0]}` : ''}
+                        {item.quantity} {item.unit} · {formatCurrency(item.unitPrice, currency)} {tr('c/u', 'each')}
+                        {owner ? ` · ${tr('de', 'for')} ${owner.name.split(' ')[0]}` : ''}
                       </p>
                     </div>
                     <span className="text-[15px] font-semibold tabular-nums shrink-0">{formatCurrency(item.totalPrice, currency)}</span>
@@ -164,12 +170,12 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
             </div>
             {purchase.discounts > 0 && (
               <div className="flex justify-between text-avocado-700 dark:text-avocado-300">
-                <span>Descuentos</span>
+                <span>{tr('Descuentos', 'Discounts')}</span>
                 <span className="tabular-nums">−{formatCurrency(purchase.discounts, currency)}</span>
               </div>
             )}
             <div className="flex justify-between text-[var(--text-secondary)]">
-              <span>{taxesIncluded ? 'IVA (incluido)' : 'IVA'}</span>
+              <span>{taxesIncluded ? tr('IVA (incluido)', 'VAT (included)') : tr('IVA', 'VAT')}</span>
               <span className="tabular-nums">
                 {taxesIncluded ? '' : '+'}
                 {formatCurrency(purchase.taxes, currency)}

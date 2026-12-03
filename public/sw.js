@@ -41,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   // Supabase, Google Fonts and every other origin go straight to the network
   if (url.origin !== self.location.origin) return;
 
-  // Page loads (any SPA route such as /compartir or /l/abc): network first, cached shell when offline
+  // Page loads (any SPA route such as /l/abc): network first, cached shell when offline
   if (req.mode === 'navigate') {
     event.respondWith(
       (async () => {

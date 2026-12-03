@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { tr } from '../lib/i18n';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CheckCircle2, Download, Loader2, Share, Smartphone } from 'lucide-react';
 import { getInstallState, promptInstall, subscribeInstallState } from '../lib/pwa';
@@ -8,7 +9,7 @@ import {
   enablePush,
   getCurrentSubscription,
   loadNotificationPrefs,
-  NOTIFICATION_KIND_LABELS,
+  notificationKindLabel,
   NotificationKind,
   NotificationPrefs,
   pushSupport,
@@ -27,12 +28,12 @@ export const InstallAppSettings: React.FC = () => {
   if (installState === 'installed') {
     return (
       <p className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-        <CheckCircle2 className="w-4 h-4 text-avocado-600" /> Canastica ya está instalada en este dispositivo.
+        <CheckCircle2 className="w-4 h-4 text-avocado-600" /> {tr('Canastica ya está instalada en este dispositivo.', 'Canastica is already installed on this device.')}
       </p>
     );
   }
   if (installState === 'unavailable') {
-    return <p className="text-sm text-[var(--text-muted)]">Este navegador no permite instalar la app.</p>;
+    return <p className="text-sm text-[var(--text-muted)]">{tr('Este navegador no permite instalar la app.', 'This browser cannot install the app.')}</p>;
   }
   return (
     <div className="space-y-3">
@@ -41,18 +42,18 @@ export const InstallAppSettings: React.FC = () => {
         block
         onClick={() => (installState === 'prompt' ? void promptInstall() : setShowIosHelp((v) => !v))}
       >
-        <Download className="w-4 h-4" /> Instalar Canastica
+        <Download className="w-4 h-4" /> {tr('Instalar Canastica', 'Install Canastica')}
       </Button>
       {showIosHelp && installState === 'ios' && (
         <ol className="rounded-xl bg-[var(--glass-bg-subtle)] p-4 text-sm space-y-1.5 list-decimal list-inside text-[var(--text-secondary)]">
           <li>
-            Abre Canastica en <strong>Safari</strong>.
+            {tr('Abre Canastica en', 'Open Canastica in')} <strong>Safari</strong>.
           </li>
           <li>
-            Toca <Share className="inline w-4 h-4 -mt-0.5" /> <strong>Compartir</strong>.
+            {tr('Toca', 'Tap')} <Share className="inline w-4 h-4 -mt-0.5" /> <strong>{tr('Compartir', 'Share')}</strong>.
           </li>
           <li>
-            Elige <strong>Agregar a inicio</strong> y luego <strong>Agregar</strong>.
+            {tr('Elige', 'Choose')} <strong>{tr('Agregar a inicio', 'Add to Home Screen')}</strong> {tr('y luego', 'then')} <strong>{tr('Agregar', 'Add')}</strong>.
           </li>
         </ol>
       )}
@@ -94,7 +95,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ sb, 
   if (!sb || !userId) {
     return (
       <p className="text-sm text-[var(--text-muted)]">
-        Las notificaciones se activan al iniciar sesión con tu cuenta (no están disponibles en el modo prueba).
+        {tr('Las notificaciones se activan al iniciar sesión (no están en el modo prueba).', 'Notifications work when you sign in (not in demo mode).')}
       </p>
     );
   }
@@ -102,8 +103,11 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ sb, 
   if (support === 'needs-install') {
     return (
       <p className="text-sm text-[var(--text-secondary)] flex gap-2">
-        <Smartphone className="w-4 h-4 shrink-0 mt-0.5" /> En iPhone las notificaciones funcionan con Canastica instalada en la
-        pantalla de inicio (iOS 16.4 o superior). Instálala desde Datos y dispositivo.
+        <Smartphone className="w-4 h-4 shrink-0 mt-0.5" />{' '}
+        {tr(
+          'En iPhone las notificaciones funcionan con Canastica instalada en la pantalla de inicio (iOS 16.4 o superior). Instálala desde Ajustes > Datos.',
+          'On iPhone, notifications work with Canastica installed on the home screen (iOS 16.4 or later). Install it from Settings > Data.'
+        )}
       </p>
     );
   }
@@ -122,15 +126,15 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ sb, 
         const result = await enablePush(sb, userId);
         if (result === 'ok') {
           setPushOn(true);
-          onToast('Notificaciones activadas en este dispositivo', 'success');
+          onToast(tr('Notificaciones activadas en este dispositivo', 'Notifications turned on for this device'), 'success');
         } else if (result === 'denied') {
-          onToast('El permiso de notificaciones está bloqueado. Actívalo en los ajustes del navegador.');
+          onToast(tr('El permiso de notificaciones está bloqueado. Actívalo en los ajustes del navegador.', 'Notification permission is blocked. Turn it on in the browser settings.'));
         } else {
           onToast('Este dispositivo no admite notificaciones.');
         }
       }
     } catch {
-      onToast('No pudimos cambiar las notificaciones. Intenta de nuevo.');
+      onToast(tr('No pudimos cambiar las notificaciones. Intenta de nuevo.', 'We could not change notifications. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -139,7 +143,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ sb, 
   const changePref = (kind: NotificationKind, value: boolean) => {
     const next = { ...prefs, [kind]: value };
     setPrefs(next);
-    saveNotificationPrefs(sb, userId, next).catch(() => onToast('No se guardó la preferencia.'));
+    saveNotificationPrefs(sb, userId, next).catch(() => onToast(tr('No se guardó la preferencia.', 'The preference was not saved.')));
   };
 
   return (
@@ -147,8 +151,8 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ sb, 
       <div className="flex items-center gap-2">
         <div className="flex-1">
           <SwitchRow
-            label="Notificaciones en este dispositivo"
-            description={pushOn ? 'Activadas' : 'Recibe avisos aunque la app esté cerrada'}
+            label={tr('Notificaciones en este dispositivo', 'Notifications on this device')}
+            description={pushOn ? tr('Activadas', 'On') : tr('Recibe avisos aunque la app esté cerrada', 'Get alerts even when the app is closed')}
             checked={Boolean(pushOn)}
             disabled={busy || pushOn === null}
             onChange={() => void togglePush()}
@@ -157,8 +161,8 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ sb, 
         {busy && <Loader2 className="w-4 h-4 animate-spin text-[var(--text-muted)]" />}
       </div>
       {pushOn &&
-        (Object.keys(NOTIFICATION_KIND_LABELS) as NotificationKind[]).map((k) => (
-          <SwitchRow key={k} label={NOTIFICATION_KIND_LABELS[k]} checked={prefs[k]} onChange={(v) => changePref(k, v)} />
+        (Object.keys(notificationKindLabel) as NotificationKind[]).map((k) => (
+          <SwitchRow key={k} label={notificationKindLabel(k)} checked={prefs[k]} onChange={(v) => changePref(k, v)} />
         ))}
       {pushOn && (
         <div className="pt-3">
@@ -169,14 +173,14 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({ sb, 
               void sendTestPush(sb)
                 .then((n) =>
                   onToast(
-                    n > 0 ? 'Notificación de prueba enviada' : 'No se envió: revisa la configuración',
+                    n > 0 ? tr('Notificación de prueba enviada', 'Test notification sent') : tr('No se envió: revisa la configuración', 'Not sent: check the setup'),
                     n > 0 ? 'success' : 'error'
                   )
                 )
-                .catch(() => onToast('No se pudo enviar la prueba.'))
+                .catch(() => onToast(tr('No se pudo enviar la prueba.', 'The test could not be sent.')))
             }
           >
-            Enviar una notificación de prueba
+            {tr('Enviar una notificación de prueba', 'Send a test notification')}
           </Button>
         </div>
       )}
