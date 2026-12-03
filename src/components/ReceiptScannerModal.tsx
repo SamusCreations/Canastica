@@ -20,6 +20,7 @@ import {
   Store,
   Trash2,
   Upload,
+  FileStack,
 } from 'lucide-react';
 import {
   normalizeReceiptProduct,
@@ -60,6 +61,8 @@ import { Sheet } from './ui/Sheet';
 import { Button, Field, FormSection, MoneyInput, Segmented, SelectInput, Stepper, Switch, TextInput, UnitSelect } from './ui/Form';
 import { normalizeUnit } from '../lib/units';
 import { isElectronicInvoiceFile, parseElectronicInvoiceXml } from '../lib/electronicInvoice';
+import { parseHaciendaAnswer, parseInvoiceHeader } from '../lib/invoiceHeader';
+import type { DigitalInvoiceBundle } from '../services/inboundInvoicesService';
 import { receiptFileKind } from '../utils/receiptFile';
 
 interface EditableDraftItem {
@@ -95,7 +98,9 @@ interface ReceiptScannerModalProps {
   language: LanguageCode;
   purchaseHistory?: Purchase[];
   onCreateSupermarket: (store: Omit<SupermarketStore, 'id'>) => void;
-  onSavePurchase: (purchase: Purchase) => void;
+  onSavePurchase: (purchase: Purchase, digital?: DigitalInvoiceBundle) => void;
+  /** Cloud only: true when the household already has this Hacienda key */
+  isInvoiceRegistered?: (clave: string) => Promise<boolean>;
   /** When set, the modal opens on the confirmation step to edit this saved receipt */
   editingPurchase?: Purchase | null;
   onUpdatePurchase?: (purchase: Purchase) => void;
@@ -155,6 +160,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
   purchaseHistory = [],
   onCreateSupermarket,
   onSavePurchase,
+  isInvoiceRegistered,
   editingPurchase = null,
   onUpdatePurchase,
   householdId = '',
@@ -165,6 +171,9 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
   const aiQuota = useAiQuota();
   const aiAvailable = !aiQuota || aiQuota.exempt || aiQuota.remaining > 0;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const digitalInputRef = useRef<HTMLInputElement | null>(null);
+  // Files of a digital invoice imported by hand, saved with the purchase
+  const [digitalBundle, setDigitalBundle] = useState<DigitalInvoiceBundle | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [step, setStep] = useState<'upload' | 'scanning' | 'blurry_error' | 'ai_unavailable' | 'queued' | 'confirm'>(
@@ -235,6 +244,67 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     setStep('scanning');
     setScanStageText(tr('Leyendo tu factura…', 'Reading your receipt…'));
     await callback();
+  };
+
+  /**
+   * "Importar factura digital": any mix of the invoice XML, Hacienda's response XML, the PDF or a photo.
+   * The XML is read exactly (no AI); without it the PDF or photo goes to the AI. All files are kept.
+   */
+  const handleDigitalFiles = async (list: File[]) => {
+    setDigitalBundle(null);
+    let factura: { file: File; xml: string } | null = null;
+    let respuesta: { file: File; status: string } | null = null;
+    let pdf: File | null = null;
+    let image: File | null = null;
+    for (const file of list) {
+      if (isElectronicInvoiceFile(file)) {
+        const xml = await file.text();
+        const answer = parseHaciendaAnswer(xml);
+        if (answer) respuesta = { file, status: answer.status.toLowerCase() };
+        else if (!factura && parseInvoiceHeader(xml)) factura = { file, xml };
+      } else if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) pdf = pdf ?? file;
+      else if (file.type.startsWith('image/')) image = image ?? file;
+    }
+    const fail = (text: string) => {
+      setBlurryAdvice(text);
+      setFailedImageUrl('');
+      setStep('blurry_error');
+    };
+    if (factura) {
+      const header = parseInvoiceHeader(factura.xml);
+      const parsed = parseElectronicInvoiceXml(factura.xml);
+      if (!header || !parsed) return fail(tr('No pudimos leer ese XML de factura.', 'That invoice XML could not be read.'));
+      if (header.clave && isInvoiceRegistered && (await isInvoiceRegistered(header.clave).catch(() => false))) {
+        return fail(tr('Esta factura ya está registrada en el hogar.', 'This invoice is already in the household.'));
+      }
+      setDigitalBundle({
+        id: crypto.randomUUID(),
+        factura: factura.file,
+        respuesta: respuesta?.file,
+        pdf: pdf ?? undefined,
+        clave: header.clave || null,
+        issuer: header.issuerTradeName || header.issuerName || null,
+        total: header.total || null,
+        issuedAt: header.issuedDate || null,
+        haciendaStatus: respuesta?.status ?? null,
+      });
+      const bytes = new TextEncoder().encode(factura.xml);
+      let binary = '';
+      bytes.forEach((b) => (binary += String.fromCharCode(b)));
+      applyScanResult(parsed, `data:application/xml;base64,${btoa(binary)}`);
+      return;
+    }
+    if (pdf) {
+      // Keep the PDF (and response, if any) with the purchase; the AI reads the PDF
+      setDigitalBundle({ id: crypto.randomUUID(), pdf, respuesta: respuesta?.file, haciendaStatus: respuesta?.status ?? null });
+      handleFileUpload(pdf);
+      return;
+    }
+    if (image) return handleFileUpload(image);
+    if (respuesta) {
+      return fail(tr('Ese XML es la respuesta de Hacienda. Agrega también el XML de la factura o el PDF.', 'That XML is Hacienda’s response. Add the invoice XML or the PDF too.'));
+    }
+    fail(tr('No encontramos una factura en esos archivos. Usa el XML, el PDF o una foto.', 'No invoice found in those files. Use the XML, the PDF or a photo.'));
   };
 
   const handleFileUpload = (file: File) => {
@@ -458,6 +528,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
 
   // Plan B when the AI is down: keep the photo and type the items by hand
   const handleEnterManually = () => {
+    setDigitalBundle(null);
     setPurchaseDate(getTodayIso());
     setDateSource('none');
     setDiscounts(0);
@@ -547,18 +618,20 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     if (editingPurchase && onUpdatePurchase) {
       onUpdatePurchase(newPurchase);
     } else {
-      onSavePurchase(newPurchase);
+      onSavePurchase(newPurchase, digitalBundle ?? undefined);
       if (queuedScan) {
         removeAiQueueEntry(queuedScan.id);
         onQueuedScanSaved?.(queuedScan.id);
       }
     }
     setStep('upload');
+    setDigitalBundle(null);
     onClose();
   };
 
   const closeScanner = () => {
     setStep('upload');
+    setDigitalBundle(null);
     onClose();
   };
 
@@ -650,7 +723,20 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
+          setDigitalBundle(null);
           if (f) handleFileUpload(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={digitalInputRef}
+        type="file"
+        multiple
+        accept="application/pdf,.pdf,.xml,text/xml,application/xml,image/*"
+        className="hidden"
+        onChange={(e) => {
+          const list = Array.from(e.target.files ?? []);
+          if (list.length) void handleDigitalFiles(list);
           e.target.value = '';
         }}
       />
@@ -662,6 +748,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
+          setDigitalBundle(null);
           if (f) handleFileUpload(f);
           e.target.value = '';
         }}
@@ -677,8 +764,12 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
           onDrop={(e) => {
             e.preventDefault();
             setIsDragging(false);
-            const file = e.dataTransfer.files?.[0];
-            if (file) handleFileUpload(file);
+            const list = Array.from(e.dataTransfer.files ?? []);
+            if (list.length > 1) void handleDigitalFiles(list);
+            else if (list[0]) {
+              setDigitalBundle(null);
+              handleFileUpload(list[0]);
+            }
           }}
           className={`max-w-2xl mx-auto space-y-3 rounded-3xl transition ${isDragging ? 'ring-4 ring-avocado-400/40 bg-avocado-50/50 dark:bg-white/5' : ''}`}
         >
@@ -695,7 +786,19 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
               {tr('La IA lee productos, descuentos y el total. Tú solo revisas.', 'The AI reads items, discounts and the total. You just check.')}
             </span>
           </button>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <button
+              onClick={() => digitalInputRef.current?.click()}
+              className="card p-4 flex items-center gap-3 text-left hover:border-avocado-400 transition min-h-[72px]"
+            >
+              <FileStack className="w-6 h-6 text-avocado-600 dark:text-avocado-400 shrink-0" />
+              <span>
+                <span className="block font-semibold">{tr('Importar factura digital', 'Import digital invoice')}</span>
+                <span className="block text-xs text-[var(--text-muted)]">
+                  {tr('XML, PDF y respuesta de Hacienda juntos, o solo uno', 'XML, PDF and Hacienda response together, or just one')}
+                </span>
+              </span>
+            </button>
             <button
               onClick={() => fileInputRef.current?.click()}
               className="card p-4 flex items-center gap-3 text-left hover:border-avocado-400 transition min-h-[72px]"

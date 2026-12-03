@@ -366,3 +366,83 @@ export function purchaseFromScan(
     items,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Digital invoices imported by hand (XML, Hacienda response and/or PDF picked
+// from the device). Stored like emailed invoices so the purchase shows the same
+// preview, zip and full export columns.
+// ---------------------------------------------------------------------------
+
+export interface DigitalInvoiceBundle {
+  /** Id of the inbound_invoices row created on save */
+  id: string;
+  factura?: File;
+  respuesta?: File;
+  pdf?: File;
+  clave?: string | null;
+  issuer?: string | null;
+  total?: number | null;
+  issuedAt?: string | null;
+  haciendaStatus?: string | null;
+}
+
+/** Saves the files and the invoice row. Returns the row id, or null when it could not be stored. */
+export async function saveDigitalInvoice(sb: SupabaseClient, householdId: string, bundle: DigitalInvoiceBundle): Promise<string | null> {
+  const upload = async (file: File | undefined, suffix: string, contentType: string): Promise<string | null> => {
+    if (!file) return null;
+    const path = `${householdId}/${bundle.id}${suffix}`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType, upsert: true });
+    return error ? null : path;
+  };
+  const [xmlPath, responsePath, pdfPath] = await Promise.all([
+    upload(bundle.factura, '.xml', 'application/xml'),
+    upload(bundle.respuesta, '_respuesta.xml', 'application/xml'),
+    upload(bundle.pdf, '.pdf', 'application/pdf'),
+  ]);
+  if (!xmlPath && !pdfPath) return null;
+  const missing: InboundPart[] = [];
+  if (!xmlPath) missing.push('factura');
+  if (!responsePath) missing.push('respuesta');
+  if (!pdfPath) missing.push('pdf');
+  const fileNames: Partial<Record<InboundPart, string>> = {};
+  if (bundle.factura) fileNames.factura = bundle.factura.name;
+  if (bundle.respuesta) fileNames.respuesta = bundle.respuesta.name;
+  if (bundle.pdf) fileNames.pdf = bundle.pdf.name;
+  const { error } = await sb.from('inbound_invoices').insert({
+    id: bundle.id,
+    household_id: householdId,
+    sender: 'manual',
+    subject: bundle.pdf?.name ?? bundle.factura?.name ?? null,
+    clave: bundle.clave ?? null,
+    issuer: bundle.issuer ?? null,
+    total: bundle.total ?? null,
+    issued_at: bundle.issuedAt ?? null,
+    status: 'imported',
+    processed_at: new Date().toISOString(),
+    xml_path: xmlPath,
+    response_path: responsePath,
+    pdf_path: pdfPath,
+    file_names: fileNames,
+    hacienda_status: bundle.haciendaStatus ?? null,
+    is_complete: missing.length === 0,
+    missing,
+  });
+  if (error) {
+    // Uploaded files without a row would be orphans
+    await sb.storage.from(BUCKET).remove([xmlPath, responsePath, pdfPath].filter((p): p is string => Boolean(p)));
+    return null;
+  }
+  return bundle.id;
+}
+
+/** True when the household already has this invoice (same Hacienda key), imported or waiting. */
+export async function invoiceAlreadyRegistered(sb: SupabaseClient, householdId: string, clave: string): Promise<boolean> {
+  const { data } = await sb
+    .from('inbound_invoices')
+    .select('id')
+    .eq('household_id', householdId)
+    .eq('clave', clave)
+    .in('status', ['pending', 'imported'])
+    .limit(1);
+  return (data?.length ?? 0) > 0;
+}

@@ -126,7 +126,8 @@ export function parseElectronicInvoiceXml(xml: string): ScannedReceiptResult | n
     discounts: 0,
     taxes: crc(amount(root, 'ResumenFactura', 'TotalImpuesto')),
     receiptTotal: crc(amount(root, 'ResumenFactura', 'TotalComprobante')),
-    printedItemCount: items.length,
+    // The XML has no printed "# ARTS" line; counting lines vs units would warn by mistake
+    printedItemCount: null,
     claveNumerica: clave || null,
     items,
   });

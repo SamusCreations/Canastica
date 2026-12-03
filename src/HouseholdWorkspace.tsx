@@ -140,6 +140,9 @@ import {
   claimInboundForImport,
   inboundInvoiceForPurchase,
   inboundFiles,
+  invoiceAlreadyRegistered,
+  saveDigitalInvoice,
+  type DigitalInvoiceBundle,
   inboundFileUrl,
   InboundFile,
   isHaciendaRejected,
@@ -838,7 +841,7 @@ export function HouseholdWorkspace({
   };
 
   // Handler: Save a newly scanned or manually confirmed receipt
-  const handleSavePurchase = (scanned: Purchase) => {
+  const handleSavePurchase = (scanned: Purchase, digital?: DigitalInvoiceBundle) => {
     // Fresh UUIDs so rows are valid for Postgres and stable across devices
     const purchaseId = newId();
     const reviewedInbound = queuedReview?.id.startsWith(INBOUND_QUEUE_PREFIX)
@@ -847,7 +850,7 @@ export function HouseholdWorkspace({
     const newPurchase: Purchase = {
       ...scanned,
       id: purchaseId,
-      inboundInvoiceId: scanned.inboundInvoiceId ?? reviewedInbound,
+      inboundInvoiceId: scanned.inboundInvoiceId ?? reviewedInbound ?? (digital && isCloud ? digital.id : undefined),
       householdId: householdId || scanned.householdId,
       items: scanned.items.map((it) => ({ ...it, id: newId(), purchaseId })),
     };
@@ -940,6 +943,14 @@ export function HouseholdWorkspace({
 
     // Order matters: list items reference the purchase through a foreign key
     persist(async (client) => {
+      // Digital invoice imported by hand: its files and row go first (the purchase points to it)
+      if (digital && newPurchase.inboundInvoiceId === digital.id) {
+        const stored = await saveDigitalInvoice(client, householdId, digital).catch(() => null);
+        if (!stored) {
+          newPurchase.inboundInvoiceId = undefined;
+          setPurchases((prev) => prev.map((p) => (p.id === newPurchase.id ? { ...p, inboundInvoiceId: undefined } : p)));
+        }
+      }
       await insertPurchase(client, householdId, newPurchase);
       await deletePantryItems(client, [...replacedPantryIds]);
       await insertPantryItems(client, householdId, newPantryEntries);
@@ -2177,6 +2188,7 @@ export function HouseholdWorkspace({
         purchaseHistory={purchases}
         onCreateSupermarket={handleCreateSupermarket}
         onSavePurchase={handleSavePurchase}
+        isInvoiceRegistered={isCloud && sb ? (clave) => invoiceAlreadyRegistered(sb, householdId, clave) : undefined}
       />
 
       <ReceiptDetailModal
