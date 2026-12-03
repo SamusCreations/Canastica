@@ -13,6 +13,7 @@ import {
   Share2,
   ShoppingCart,
   Sparkles,
+  ClipboardPaste,
   GripVertical,
   Trash2,
   Wand2,
@@ -106,6 +107,27 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
     if (items.length === 0) return;
     onAddParsedItems(items);
     if (fromInput) setNlInput('');
+  };
+
+  // Add without AI: the text is split by commas/lines on this device, instantly
+  const handleAddWithoutAi = () => {
+    const text = nlInput.trim();
+    if (!text) return;
+    addParsed(parseShoppingInputLocally(text), true);
+  };
+
+  // Paste whatever is on the clipboard into the box (to review before adding)
+  const [pasteError, setPasteError] = useState('');
+  const handlePaste = async () => {
+    setPasteError('');
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) return setPasteError(tr('No hay texto en el portapapeles.', 'There is no text on the clipboard.'));
+      setNlInput((prev) => (prev.trim() ? `${prev.trim()}, ${text}` : text).slice(0, MAX_SHOPPING_TEXT_CHARS));
+      document.getElementById('shopping-add')?.focus();
+    } catch {
+      setPasteError(tr('Tu navegador no dejó leer el portapapeles. Mantén presionada la caja y elige Pegar.', 'Your browser blocked the clipboard. Long-press the box and choose Paste.'));
+    }
   };
 
   const handleParseAndAdd = async (e?: React.FormEvent, overrideText?: string) => {
@@ -287,7 +309,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           </div>
         </div>
 
-        <form onSubmit={(e) => handleParseAndAdd(e)} className="flex gap-2">
+        <form onSubmit={(e) => handleParseAndAdd(e)} className="flex flex-wrap sm:flex-nowrap gap-2">
           <label htmlFor="shopping-add" className="sr-only">
             {tr('Agregar a la lista', 'Add to the list')}
           </label>
@@ -302,15 +324,35 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               placeholder={tr('Agregar: 2 L de leche, pan y detergente', 'Add: 2 L milk, bread and detergent')}
               enterKeyHint="send"
               autoComplete="off"
-              className="pl-11"
+              className="pl-11 pr-24"
             />
+            <button
+              type="button"
+              onClick={() => void handlePaste()}
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-9 px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 text-avocado-700 dark:text-avocado-300 hover:bg-[var(--glass-bg-hover)]"
+              aria-label={tr('Pegar del portapapeles', 'Paste from clipboard')}
+            >
+              <ClipboardPaste className="w-4 h-4" /> {tr('Pegar', 'Paste')}
+            </button>
           </div>
-          <Button type="submit" size="lg" disabled={isParsing || !nlInput.trim()} className="shrink-0 px-4">
-            {isParsing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Plus className="w-5 h-5 sm:hidden" />}
-            <span className="hidden sm:inline">{isParsing ? tr('Leyendo…', 'Reading…') : aiAvailable ? tr('Añadir con IA', 'Add with AI') : tr('Añadir', 'Add')}</span>
-            <span className="sr-only sm:hidden">{tr('Añadir', 'Add')}</span>
-          </Button>
+          <div className="flex gap-2 w-full sm:w-auto">
+            <Button
+              type="button"
+              size="lg"
+              variant="secondary"
+              disabled={isParsing || !nlInput.trim()}
+              onClick={handleAddWithoutAi}
+              className="flex-1 sm:flex-none shrink-0 px-4"
+            >
+              <Plus className="w-4 h-4" /> {tr('Sin IA', 'No AI')}
+            </Button>
+            <Button type="submit" size="lg" disabled={isParsing || !nlInput.trim()} className="flex-1 sm:flex-none shrink-0 px-4">
+              {isParsing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+              {isParsing ? tr('Leyendo…', 'Reading…') : tr('Con IA', 'With AI')}
+            </Button>
+          </div>
         </form>
+        {pasteError && <p className="text-xs lg:text-sm font-semibold text-amber-700 dark:text-amber-300">{pasteError}</p>}
 
         {stalled && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-2">
