@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { getAppLanguage, tr } from '../lib/i18n';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Check, Copy, KeyRound, Loader2, Mail, Pencil, RefreshCw, Store } from 'lucide-react';
 import { Sheet } from './ui/Sheet';
@@ -18,13 +19,15 @@ import {
   updateMailbox,
 } from '../services/inboundInvoicesService';
 
-const ALIAS_MESSAGE: Record<AliasCheck, string> = {
-  ok: 'Disponible',
-  mine: 'Es la de tu hogar',
-  invalid: 'Usa de 3 a 30 letras, números o guiones',
-  reserved: 'Ese nombre está reservado',
-  taken: 'Ya lo usa otro hogar',
-};
+const aliasMessage = (check: AliasCheck): string =>
+  ({
+    ok: tr('Disponible', 'Available'),
+    mine: tr('Es la de tu hogar', 'It is your household’s'),
+    invalid: tr('Usa de 3 a 30 letras, números o guiones', 'Use 3 to 30 letters, numbers or hyphens'),
+    reserved: tr('Ese nombre está reservado', 'That name is reserved'),
+    taken: tr('Ya lo usa otro hogar', 'Another household uses it'),
+  })[check];
+const ALIAS_CHECKS: AliasCheck[] = ['ok', 'mine', 'invalid', 'reserved', 'taken'];
 
 interface EmailInvoicesSheetProps {
   sb: SupabaseClient;
@@ -84,6 +87,7 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
     };
   }, [sb, householdId]);
 
+  const lang = getAppLanguage();
   const apply = (next: InvoiceMailbox | null) => {
     setMailbox(next);
     onMailboxChange(next);
@@ -94,7 +98,7 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
     try {
       await fn();
     } catch {
-      onToast('No se pudo guardar. Intenta de nuevo.');
+      onToast(tr('No se pudo guardar. Intenta de nuevo.', 'Could not save. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -103,9 +107,9 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      onToast('Copiado', 'success');
+      onToast(tr('Copiado', 'Copied'), 'success');
     } catch {
-      window.prompt('Copia:', text);
+      window.prompt(tr('Copia:', 'Copy:'), text);
     }
   };
 
@@ -141,7 +145,10 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
     if (
       mailbox.alias &&
       !window.confirm(
-        `Tu dirección pasará a ser ${aliasAddress(candidate)}. La anterior seguirá funcionando 30 días: cámbiala en el filtro de Gmail y en los comercios donde la diste. ¿Continuar?`
+        tr(
+              `Tu dirección pasará a ser ${aliasAddress(candidate)}. La anterior seguirá funcionando 30 días: cámbiala en el filtro de Gmail y en los comercios donde la diste. ¿Continuar?`,
+              `Your address will become ${aliasAddress(candidate)}. The old one keeps working for 30 days: update it in your Gmail filter and with the stores you gave it to. Continue?`
+            )
       )
     )
       return;
@@ -150,12 +157,12 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
       .then((alias) => {
         apply({ ...mailbox, alias });
         setEditingAlias(false);
-        onToast('Dirección guardada', 'success');
+        onToast(tr('Dirección guardada', 'Address saved'), 'success');
       })
       .catch((err: Error) => {
         const reason = err.message as AliasCheck;
-        onToast(ALIAS_MESSAGE[reason] ?? 'No se pudo guardar. Intenta de nuevo.');
-        if (reason in ALIAS_MESSAGE) setAliasCheck(reason);
+        onToast(ALIAS_CHECKS.includes(reason) ? aliasMessage(reason) : tr('No se pudo guardar. Intenta de nuevo.', 'Could not save. Try again.'));
+        if (ALIAS_CHECKS.includes(reason)) setAliasCheck(reason);
       })
       .finally(() => setBusy(false));
   };
@@ -163,8 +170,8 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
   return (
     <Sheet
       onClose={onClose}
-      title="Facturas por correo"
-      subtitle="Reenvía tus facturas electrónicas y aparecen aquí para aprobarlas."
+      title={tr('Facturas por correo', 'Invoices by email')}
+      subtitle={tr('Reenvía tus facturas y aparecen aquí para aprobarlas.', 'Forward your invoices and approve them here.')}
       icon={<Mail className="w-5 h-5" />}
       size="sm"
       zIndex="z-[70]"
@@ -178,12 +185,12 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
             onClick={() => void activate()}
             className="w-full min-h-[48px] rounded-xl liquid-lens-btn text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />} Activar facturas por correo
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />} {tr('Activar facturas por correo', 'Turn on invoices by email')}
           </button>
         ) : (
           <>
             <section className="liquid-glass-subtle rounded-2xl p-3 space-y-2">
-              <p className="text-xs font-semibold text-[var(--text-muted)]">Tu dirección de Canastica</p>
+              <p className="text-xs font-semibold text-[var(--text-muted)]">{tr('Tu dirección de Canastica', 'Your Canastica address')}</p>
               {editingAlias ? (
                 <form
                   className="space-y-2"
@@ -201,7 +208,7 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      aria-label="Nombre de tu dirección"
+                      aria-label={tr('Nombre de tu dirección', 'Address name')}
                       className="flex-1 min-w-0 bg-transparent text-sm font-bold outline-none"
                       placeholder="rodriguez"
                     />
@@ -217,10 +224,10 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
                     }`}
                   >
                     {aliasCheck === 'checking'
-                      ? 'Revisando…'
+                      ? tr('Revisando…', 'Checking…')
                       : aliasCheck
-                        ? `${normalizeAlias(aliasDraft)}: ${ALIAS_MESSAGE[aliasCheck]}`
-                        : 'Solo letras, números y guiones. Sin tildes ni ñ.'}
+                        ? `${normalizeAlias(aliasDraft)}: ${aliasMessage(aliasCheck)}`
+                        : tr('Solo letras, números y guiones. Sin tildes ni ñ.', 'Only letters, numbers and hyphens. No accents.')}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -228,14 +235,14 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
                       onClick={() => setEditingAlias(false)}
                       className="min-h-[40px] rounded-lg liquid-glass liquid-glass-interactive text-xs font-bold"
                     >
-                      Cancelar
+                      {tr('Cancelar', 'Cancel')}
                     </button>
                     <button
                       type="submit"
                       disabled={busy || !(aliasCheck === 'ok' || aliasCheck === 'mine')}
                       className="min-h-[40px] rounded-lg liquid-lens-btn text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-50"
                     >
-                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Guardar
+                      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} {tr('Guardar', 'Save')}
                     </button>
                   </div>
                 </form>
@@ -248,17 +255,17 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
                       onClick={() => void copy(address)}
                       className="min-h-[40px] px-3 rounded-lg liquid-glass liquid-glass-interactive text-xs font-bold flex items-center gap-1 shrink-0"
                     >
-                      <Copy className="w-3.5 h-3.5" /> Copiar
+                      <Copy className="w-3.5 h-3.5" /> {tr('Copiar', 'Copy')}
                     </button>
                   </div>
                   ) : (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">Elige un nombre para tener tu dirección de facturas.</p>
+                    <p className="text-xs text-amber-700 dark:text-amber-300">{tr('Elige un nombre para tener tu dirección de facturas.', 'Pick a name to get your invoice address.')}</p>
                   )}
                   <button
                     onClick={startEditAlias}
                     className="text-xs font-semibold text-avocado-700 dark:text-avocado-400 flex items-center gap-1 min-h-[32px]"
                   >
-                    <Pencil className="w-3.5 h-3.5" /> {mailbox?.alias ? 'Cambiar nombre' : 'Elegir un nombre fácil de recordar'}
+                    <Pencil className="w-3.5 h-3.5" /> {mailbox?.alias ? tr('Cambiar nombre', 'Change name') : tr('Elegir un nombre fácil de recordar', 'Pick an easy name')}
                   </button>
                 </>
               )}
@@ -266,17 +273,17 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
 
             <section className="rounded-2xl p-3 liquid-glass-subtle space-y-1 text-sm">
               <p className="font-bold flex items-center gap-1.5">
-                <Store className="w-4 h-4" /> Dásela al comercio
+                <Store className="w-4 h-4" /> {tr('Dásela al comercio', 'Give it to the store')}
               </p>
               <p className="text-xs text-[var(--text-secondary)]">
-                Cuando te pidan un correo para la factura electrónica, dicta esta dirección. Llega directo a Canastica sin pasar por tu correo.
+                {tr('Cuando te pidan un correo para la factura electrónica, da esta dirección. Llega directo a Canastica.', 'When a store asks for an email for the e-invoice, give this address. It goes straight to Canastica.')}
               </p>
             </section>
 
             {confirmation?.confirmationCode && (
               <section className="rounded-2xl p-3 border border-avocado-600/40 bg-avocado-600/10 space-y-1">
                 <p className="text-sm font-bold flex items-center gap-1.5">
-                  <KeyRound className="w-4 h-4" /> Código de confirmación de Gmail
+                  <KeyRound className="w-4 h-4" /> {tr('Código de confirmación de Gmail', 'Gmail confirmation code')}
                 </p>
                 <div className="flex items-center gap-2">
                   <code className="text-xl font-extrabold tracking-wider flex-1">{confirmation.confirmationCode}</code>
@@ -284,32 +291,38 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
                     onClick={() => void copy(confirmation.confirmationCode ?? '')}
                     className="min-h-[40px] px-3 rounded-lg liquid-glass liquid-glass-interactive text-xs font-bold"
                   >
-                    Copiar
+                    {tr('Copiar', 'Copy')}
                   </button>
                 </div>
-                <p className="text-xs text-[var(--text-muted)]">Pégalo en Gmail para confirmar el reenvío.</p>
+                <p className="text-xs text-[var(--text-muted)]">{tr('Pégalo en Gmail para confirmar el reenvío.', 'Paste it in Gmail to confirm forwarding.')}</p>
               </section>
             )}
 
             <section className="space-y-2 text-sm">
-              <p className="font-bold">O reenvíalas desde Gmail (una sola vez, desde una computadora)</p>
+              <p className="font-bold">{tr('O reenvíalas desde Gmail (una vez, en computadora)', 'Or forward them from Gmail (once, on a computer)')}</p>
               <ol className="list-decimal list-inside space-y-1.5 text-[var(--text-secondary)]">
-                <li>
-                  Gmail › <strong>Configuración</strong> › <strong>Reenvío y correo POP/IMAP</strong> › › <strong>Agregar una dirección de reenvío</strong> y
-                  pega tu dirección de Canastica.
-                </li>
-                <li>Gmail envía un código de confirmación: aparecerá arriba en unos segundos. Pégalo en Gmail.</li>
-                <li>
-                  En la búsqueda de Gmail escribe <code>has:attachment filename:xml</code> (o <code>asunto:"Factura electrónica"</code>), abre las
-                  opciones de búsqueda y toca <strong>Crear filtro</strong>.
-                </li>
-                <li>
-                  Marca <strong>Reenviarlo a</strong>, elige tu dirección de Canastica y toca <strong>Crear filtro</strong>.
-                </li>
+                {(lang === 'en'
+                  ? [
+                      <>Gmail › <strong>Settings</strong> › <strong>Forwarding and POP/IMAP</strong> › <strong>Add a forwarding address</strong> and paste your Canastica address.</>,
+                      <>Gmail sends a confirmation code: it shows up above in a few seconds. Paste it in Gmail.</>,
+                      <>Search Gmail for <code>has:attachment filename:xml</code>, open the search options and tap <strong>Create filter</strong>.</>,
+                      <>Tick <strong>Forward it to</strong>, pick your Canastica address and tap <strong>Create filter</strong>.</>,
+                    ]
+                  : [
+                      <>Gmail › <strong>Configuración</strong> › <strong>Reenvío y correo POP/IMAP</strong> › <strong>Agregar una dirección de reenvío</strong> y pega tu dirección de Canastica.</>,
+                      <>Gmail envía un código de confirmación: aparecerá arriba en unos segundos. Pégalo en Gmail.</>,
+                      <>En la búsqueda de Gmail escribe <code>has:attachment filename:xml</code> (o <code>asunto:"Factura electrónica"</code>), abre las opciones de búsqueda y toca <strong>Crear filtro</strong>.</>,
+                      <>Marca <strong>Reenviarlo a</strong>, elige tu dirección de Canastica y toca <strong>Crear filtro</strong>.</>,
+                    ]
+                ).map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
               </ol>
               <p className="text-xs text-[var(--text-muted)]">
-                Cada factura electrónica trae tres archivos: el XML de la factura, el XML de respuesta de Hacienda y el PDF. Si llegan los tres y
-                Hacienda la aceptó, se puede importar sola. Si falta alguno, queda en "Por revisar" con un aviso. Correos sin factura se rechazan.
+                {tr(
+                  'Cada factura trae el XML, la respuesta de Hacienda y el PDF. Si llegan los tres y Hacienda la aceptó, se importa sola; si falta alguno, queda por revisar. Correos sin factura se rechazan.',
+                  'Each invoice comes with the XML, Hacienda’s response and the PDF. If all three arrive and Hacienda accepted it, it is imported on its own; otherwise it waits for review. Emails without an invoice are rejected.'
+                )}
               </p>
             </section>
 
@@ -325,14 +338,14 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
                 }
                 className="w-5 h-5 accent-[#4f7f27]"
               />
-              Importar automáticamente las facturas completas (sin revisar)
+              {tr('Importar solas las facturas completas', 'Import complete invoices automatically')}
             </label>
 
             <div className="grid grid-cols-2 gap-2">
               <button
                 disabled={busy}
                 onClick={() => {
-                  if (!window.confirm('La dirección actual dejará de funcionar y tendrás que cambiarla en el filtro de Gmail. ¿Continuar?')) return;
+                  if (!window.confirm(tr('La dirección actual dejará de funcionar y tendrás que cambiarla en el filtro de Gmail. ¿Continuar?', 'The current address will stop working and you will need to update your Gmail filter. Continue?'))) return;
                   void run(async () => {
                     const code = await regenerateMailboxCode(sb, householdId);
                     apply({ ...mailbox!, code });
@@ -340,7 +353,7 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
                 }}
                 className="min-h-[44px] rounded-xl liquid-glass-subtle liquid-glass-interactive text-xs font-bold flex items-center justify-center gap-1.5"
               >
-                <RefreshCw className="w-3.5 h-3.5" /> Nueva dirección
+                <RefreshCw className="w-3.5 h-3.5" /> {tr('Nueva dirección', 'New address')}
               </button>
               <button
                 disabled={busy}
@@ -352,7 +365,7 @@ export const EmailInvoicesSheet: React.FC<EmailInvoicesSheetProps> = ({
                 }
                 className="min-h-[44px] rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
               >
-                Desactivar
+                {tr('Desactivar', 'Turn off')}
               </button>
             </div>
           </>

@@ -73,8 +73,25 @@ export interface ExtractedReceipt {
   validation?: ReceiptValidation;
 }
 
-const CATEGORIES =
-  'Dairy & Eggs | Meat & Poultry | Produce | Bakery | Pantry Staples | Beverages | Snacks | Cleaning & Home | Personal Care';
+const CATEGORY_LIST = [
+  'Dairy & Eggs',
+  'Meat & Poultry',
+  'Produce',
+  'Bakery',
+  'Pantry Staples',
+  'Beverages',
+  'Snacks',
+  'Cleaning & Home',
+  'Personal Care',
+  'Pharmacy & Health',
+  'Hardware & Tools',
+  'Technology',
+  'Clothing & Shoes',
+  'Home & Furniture',
+  'Pets',
+  'Other',
+];
+const CATEGORIES = CATEGORY_LIST.join(' | ');
 
 export function buildScanReceiptPrompt(language: 'es' | 'en' = 'es'): string {
   const nameLang = language === 'en' ? 'English' : 'Spanish (Costa Rica)';
@@ -118,7 +135,8 @@ to expand them, without inventing facts:
   - normalizedName: clean readable name in ${nameLang}: product + brand + presentation ONLY if printed or certain.
   - canonicalName: generic product group in ${nameLang}, no brand and no size (e.g. "Leche", "Azúcar", "Bistec de Res", "Cebolla", "Bebida", "Salsa").
   - nameConfidence: "high" if the expansion is certain, "medium" if likely, "low" if you are guessing.
-  - category: one of ${CATEGORIES}.
+  - category: one of ${CATEGORIES}. Receipts can be from any store (hardware, electronics, clothing, pharmacy…),
+    not only supermarkets: use the non-grocery categories for those products and "Other" when nothing fits.
 
 STEP 4: Units. Many receipts do NOT print the package size.
   - Size printed (e.g. "1L", "900ML", "2KG", "6U"): sizeKnown true; unit is the presentation (e.g. "L", "900ml", "kg") and
@@ -174,17 +192,7 @@ export const SCAN_RECEIPT_RESPONSE_SCHEMA = {
           nameConfidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
           category: {
             type: 'STRING',
-            enum: [
-              'Dairy & Eggs',
-              'Meat & Poultry',
-              'Produce',
-              'Bakery',
-              'Pantry Staples',
-              'Beverages',
-              'Snacks',
-              'Cleaning & Home',
-              'Personal Care',
-            ],
+            enum: CATEGORY_LIST,
           },
           pricingMode: { type: 'STRING', enum: ['unit', 'multi', 'weight'] },
           quantity: { type: 'NUMBER' },

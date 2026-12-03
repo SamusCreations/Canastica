@@ -3,10 +3,12 @@
 // ============================================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Purchase, PurchaseItem, SupermarketStore } from '../types/grocery';
+import { tr } from '../lib/i18n';
+import { inferPurchaseType, type Purchase, type PurchaseItem, type SupermarketStore } from '../types/grocery';
 import type { ScannedReceiptResult } from './geminiAndSupabaseService';
 import { parseElectronicInvoiceXml } from '../lib/electronicInvoice';
 import { normalizeReceiptProduct } from '../lib/restockEngine';
+import { normalizeUnit } from '../lib/units';
 
 const BUCKET = 'inbound-invoices';
 export const INBOUND_DOMAIN = ((import.meta.env.VITE_INBOUND_DOMAIN as string | undefined) ?? '').trim();
@@ -49,18 +51,19 @@ export interface InboundInvoice {
   receivedAt: string;
 }
 
-const PART_LABEL: Record<InboundPart, string> = {
-  factura: 'el XML de la factura',
-  respuesta: 'la respuesta de Hacienda',
-  pdf: 'el PDF',
-};
+const partLabel = (part: InboundPart): string =>
+  ({
+    factura: tr('el XML de la factura', 'the invoice XML'),
+    respuesta: tr('la respuesta de Hacienda', "Hacienda's response"),
+    pdf: tr('el PDF', 'the PDF'),
+  })[part];
 
 /** "Falta el PDF y la respuesta de Hacienda" */
 export function missingText(missing: InboundPart[]): string {
-  const parts = missing.map((m) => PART_LABEL[m]);
+  const parts = missing.map(partLabel);
   if (parts.length === 0) return '';
-  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`;
-  return `Falta ${list}`;
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} ${tr('y', 'and')} ${parts[parts.length - 1]}`;
+  return tr(`Falta ${list}`, `Missing ${list}`);
 }
 
 export const isHaciendaRejected = (inv: InboundInvoice) => Boolean(inv.haciendaStatus && /rechaz/.test(inv.haciendaStatus));
@@ -262,7 +265,8 @@ export interface InboundFile {
   name: string;
 }
 
-const FILE_LABEL: Record<InboundPart, string> = { factura: 'Factura (XML)', respuesta: 'Respuesta de Hacienda (XML)', pdf: 'PDF' };
+const fileLabel = (part: InboundPart): string =>
+  ({ factura: tr('Factura (XML)', 'Invoice (XML)'), respuesta: tr('Respuesta de Hacienda (XML)', 'Hacienda response (XML)'), pdf: 'PDF' })[part];
 
 /** The original files stored for an email invoice, in a fixed order. */
 export function inboundFiles(invoice: InboundInvoice): InboundFile[] {
@@ -274,7 +278,7 @@ export function inboundFiles(invoice: InboundInvoice): InboundFile[] {
   ];
   return entries
     .filter(([, path]) => !!path)
-    .map(([part, path, fallback]) => ({ part, label: FILE_LABEL[part], path: path!, name: invoice.fileNames[part] || fallback }));
+    .map(([part, path, fallback]) => ({ part, label: fileLabel(part), path: path!, name: invoice.fileNames[part] || fallback }));
 }
 
 /** Signed link to a stored file; with `downloadName` the browser saves it under that name. */
@@ -333,7 +337,7 @@ export function purchaseFromScan(
     canonicalName: it.canonicalName || normalizeReceiptProduct(it.normalizedName).canonicalName,
     category: it.category,
     quantity: it.quantity,
-    unit: it.unit,
+    unit: normalizeUnit(it.unit),
     baseUnitQuantity: it.baseUnitQuantity,
     baseUnit: it.baseUnit,
     unitPrice: it.unitPrice,
@@ -356,6 +360,7 @@ export function purchaseFromScan(
     taxes: result.taxes || 0,
     totalAmount: result.receiptTotal || itemsTotal,
     notes: 'Importada por correo',
+    purchaseType: inferPurchaseType(known?.type, items.map((i) => i.category)),
     receiptImageUrl: dataUrl,
     ...(inboundInvoiceId ? { inboundInvoiceId } : {}),
     items,

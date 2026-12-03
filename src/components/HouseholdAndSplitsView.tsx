@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { tr } from '../lib/i18n';
+import { Select } from './ui/Select';
 import {
   ArrowRight,
   History,
@@ -191,7 +193,10 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
   )}`;
 
   const handleCopyInvite = async () => {
-    const text = `Únete a nuestro hogar "${household.name}" en Canastica: ${inviteUrl} (código ${household.inviteCode})`;
+    const text = tr(
+      `Únete a nuestro hogar "${household.name}" en Canastica: ${inviteUrl} (código ${household.inviteCode})`,
+      `Join our household "${household.name}" on Canastica: ${inviteUrl} (code ${household.inviteCode})`
+    );
     if (navigator.share) {
       try {
         await navigator.share({ title: 'Canastica', text, url: inviteUrl });
@@ -214,7 +219,7 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
     const code = joinCodeInput.trim();
     if (!code) return;
     if (!onJoinHousehold || !isCloud) {
-      setJoinStatusMsg(`¡Conectado al hogar ${code}!`);
+      setJoinStatusMsg(tr(`¡Conectado al hogar ${code}!`, `Joined household ${code}!`));
       setJoinCodeInput('');
       setTimeout(() => setJoinStatusMsg(null), 3000);
       return;
@@ -222,13 +227,13 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
     setJoinBusy(true);
     const err = await onJoinHousehold(code);
     setJoinBusy(false);
-    setJoinStatusMsg(err ?? '¡Listo! Ya eres parte del hogar.');
+    setJoinStatusMsg(err ?? tr('¡Listo! Ya eres parte del hogar.', 'Done! You are now part of the household.'));
     if (!err) setJoinCodeInput('');
     setTimeout(() => setJoinStatusMsg(null), 4000);
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="stagger space-y-3.5">
       {/* Top Minimalist Segmented Navigation & Invite Code Bar */}
       <div className="liquid-glass rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="liquid-glass-subtle rounded-lg p-1 grid grid-cols-3 gap-1 w-full sm:w-auto">
@@ -241,8 +246,8 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
             }`}
           >
             <Wallet className="w-3.5 h-3.5 shrink-0" />
-            <span className="sm:hidden">Saldos</span>
-            <span className="hidden sm:inline">División de Gastos y Saldos</span>
+            <span className="sm:hidden">{tr('Saldos', 'Balances')}</span>
+            <span className="hidden sm:inline">{tr('Saldos', 'Balances')}</span>
           </button>
           <button
             onClick={() => setSubTab('settings')}
@@ -253,8 +258,8 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
             }`}
           >
             <Users className="w-3.5 h-3.5 shrink-0" />
-            <span className="sm:hidden">Miembros ({household.members.length})</span>
-            <span className="hidden sm:inline">Miembros, Presupuesto y Comercios ({household.members.length})</span>
+            <span className="sm:hidden">{tr('Miembros', 'Members')} ({household.members.length})</span>
+            <span className="hidden sm:inline">{tr('Miembros', 'Members')} ({household.members.length})</span>
           </button>
           <button
             onClick={() => setSubTab('activity')}
@@ -265,19 +270,19 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
             }`}
           >
             <History className="w-3.5 h-3.5 shrink-0" />
-            Historial
+            {tr('Historial', 'Activity')}
           </button>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="text-xs text-[var(--text-muted)] hidden sm:inline">
-            Cuota compartida: <strong>{formatCurrency(equalSharedSharePerMember, cur)}</strong>/miembro
+            {tr('Cuota:', 'Share:')} <strong>{formatCurrency(equalSharedSharePerMember, cur)}</strong>/{tr('miembro', 'member')}
           </span>
           <button
             onClick={() => void handleCopyInvite()}
             className="liquid-glass-subtle liquid-glass-interactive px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 text-avocado-600 dark:text-avocado-400"
           >
-            <span>Código: {household.inviteCode}</span>
+            <span>{tr('Código:', 'Code:')} {household.inviteCode}</span>
             {copiedInvite ? (
               <Check className="w-3.5 h-3.5 text-emerald-500" />
             ) : (
@@ -310,7 +315,7 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
                       <div className="min-w-0">
                         <h3 className="text-xs font-bold truncate">{member.name}</h3>
                         <span className="text-[10px] font-semibold text-[var(--text-muted)] block">
-                          {member.role === 'admin' ? 'Administrador' : 'Miembro'}
+                          {member.role === 'admin' ? tr('Administrador', 'Admin') : tr('Miembro', 'Member')}
                         </span>
                       </div>
                     </div>
@@ -318,17 +323,17 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
 
                   <div className="space-y-1 text-[11px] pt-2 border-t border-[var(--glass-border)]">
                     <div className="flex justify-between text-[var(--text-secondary)]">
-                      <span>Pagó en caja:</span>
+                      <span>{tr('Pagó:', 'Paid:')}</span>
                       <span className="font-mono font-bold">{formatCurrency(paid, cur)}</span>
                     </div>
                     <div className="flex justify-between text-[var(--text-muted)]">
-                      <span>Cuota compartida:</span>
+                      <span>{tr('Cuota compartida:', 'Shared part:')}</span>
                       <span className="font-mono">
                         {formatCurrency(equalSharedSharePerMember, cur)}
                       </span>
                     </div>
                     <div className="flex justify-between text-[var(--text-muted)]">
-                      <span>Ítems personales:</span>
+                      <span>{tr('Personales:', 'Personal items:')}</span>
                       <span className="font-mono text-purple-600 dark:text-purple-400">
                         {formatCurrency(personal, cur)}
                       </span>
@@ -345,10 +350,10 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
                     }`}
                   >
                     {net > 100
-                      ? `A favor +${formatCurrency(net, cur)}`
+                      ? `${tr('A favor', 'Owed')} +${formatCurrency(net, cur)}`
                       : net < -100
-                      ? `Debe −${formatCurrency(Math.abs(net), cur)}`
-                      : 'Al día (₡0)'}
+                      ? `${tr('Debe', 'Owes')} −${formatCurrency(Math.abs(net), cur)}`
+                      : tr('Al día', 'Settled')}
                   </div>
                 </div>
               );
@@ -360,41 +365,41 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
             <div className="lg:col-span-5 liquid-glass rounded-xl p-4 space-y-3">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-avocado-600 dark:text-avocado-400">
-                  Saldos Pendientes (“Quién le debe a quién”)
+                  {tr('Quién le debe a quién', 'Who owes whom')}
                 </h3>
                 <p className="hidden sm:block text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Transferencias óptimas sugeridas para saldar el mes
+                  {tr('Pagos para quedar a mano', 'Payments to settle up')}
                 </p>
               </div>
 
               {suggestedTransfers.length === 0 ? (
                 <div className="p-3 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2 font-semibold">
-                  <CheckCircle2 className="w-4 h-4" /> ¡Todos los miembros están al día!
+                  <CheckCircle2 className="w-4 h-4" /> {tr('¡Todos están al día!', 'Everyone is settled!')}
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {suggestedTransfers.map((tr, i) => (
+                  {suggestedTransfers.map((transfer, i) => (
                     <div
                       key={i}
                       className="liquid-glass-subtle rounded-xl p-2.5 flex items-center justify-between gap-2"
                     >
                       <div className="text-xs flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-rose-600 dark:text-rose-400">
-                          {tr.fromName.split(' ')[0]}
+                          {transfer.fromName.split(' ')[0]}
                         </span>
                         <ArrowRight className="w-3 h-3 text-[var(--text-muted)]" />
                         <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                          {tr.toName.split(' ')[0]}
+                          {transfer.toName.split(' ')[0]}
                         </span>
                         <span className="font-mono font-extrabold text-xs ml-1">
-                          {formatCurrency(tr.amount, cur)}
+                          {formatCurrency(transfer.amount, cur)}
                         </span>
                       </div>
                       <button
-                        onClick={() => setSettling(tr)}
+                        onClick={() => setSettling(transfer)}
                         className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition shrink-0"
                       >
-                        Liquidar
+                        {tr('Liquidar', 'Settle')}
                       </button>
                     </div>
                   ))}
@@ -420,10 +425,10 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider">
-                    Clasificar Ítems: Compartido vs. Personal
+                    {tr('Compartido o personal', 'Shared or personal')}
                   </h3>
                   <p className="hidden sm:block text-[11px] text-[var(--text-muted)]">
-                    Haz clic en la etiqueta de cualquier producto para cambiar su división
+                    {tr('Toca un producto para cambiarlo', 'Tap an item to change it')}
                   </p>
                 </div>
 
@@ -492,12 +497,12 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
             <div>
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <Users className="w-4 h-4 text-avocado-600 dark:text-avocado-400" />
-                Miembros del Hogar y Permisos de Rol
+                {tr('Miembros y roles', 'Members and roles')}
               </h3>
               <p className="text-xs text-[var(--text-muted)]">
                 {isCloud
-                  ? 'Los administradores pueden cambiar el presupuesto y los roles'
-                  : 'Cambia de usuario activo o gestiona los roles de Administrador y Miembro'}
+                  ? tr('Los admins cambian presupuesto y roles', 'Admins change budget and roles')
+                  : tr('Cambia de usuario o de rol', 'Switch user or role')}
               </p>
             </div>
 
@@ -530,16 +535,17 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
 
                     <div className="flex items-center gap-2">
                       {isAdmin ? (
-                        <select
+                        <Select
+                          size="sm"
+                          className="w-36 text-xs font-bold"
                           value={m.role}
-                          onChange={(e) =>
-                            onUpdateMemberRole(m.id, e.target.value as UserRole)
-                          }
-                          className="liquid-input px-2 py-1 rounded-lg text-xs font-bold"
-                        >
-                          <option value="admin">Administrador</option>
-                          <option value="member">Miembro</option>
-                        </select>
+                          onValueChange={(v) => onUpdateMemberRole(m.id, v as UserRole)}
+                          aria-label={`${tr('Rol de', 'Role of')} ${m.name}`}
+                          options={[
+                            { value: 'admin', label: household.language === 'en' ? 'Admin' : 'Administrador' },
+                            { value: 'member', label: household.language === 'en' ? 'Member' : 'Miembro' },
+                          ]}
+                        />
                       ) : (
                         <span className="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-500/10 flex items-center gap-1">
                           {m.role === 'admin' && <Crown className="w-3 h-3 text-amber-500" />}
@@ -565,11 +571,10 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
             {isCloud ? (
               <div className="pt-3 border-t border-[var(--glass-border)] space-y-2.5">
                 <label className="text-sm font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-                  <UserPlus className="w-4 h-4 text-avocado-600 dark:text-avocado-400" /> Invitar a alguien al hogar
+                  <UserPlus className="w-4 h-4 text-avocado-600 dark:text-avocado-400" /> {tr('Invitar a alguien', 'Invite someone')}
                 </label>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Comparte el enlace o el código. Al abrirlo podrá crear su cuenta y entrar directo a
-                  este hogar.
+                  {tr('Comparte el enlace o el código para que se una.', 'Share the link or the code so they can join.')}
                 </p>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 min-h-[44px] px-3 rounded-xl liquid-glass-subtle flex items-center font-mono text-base font-bold tracking-wider">
@@ -580,14 +585,14 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
                     className="liquid-lens-btn min-h-[44px] px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 shrink-0"
                   >
                     {copiedInvite ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    {copiedInvite ? 'Copiado' : 'Compartir'}
+                    {copiedInvite ? tr('Copiado', 'Copied') : tr('Compartir', 'Share')}
                   </button>
                 </div>
               </div>
             ) : (
             <div className="pt-2.5 border-t border-[var(--glass-border)] space-y-2">
               <label className="text-xs font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-                <UserPlus className="w-3.5 h-3.5 text-avocado-600 dark:text-avocado-400" /> Invitar Nuevo Miembro al Hogar
+                <UserPlus className="w-3.5 h-3.5 text-avocado-600 dark:text-avocado-400" /> {tr('Agregar miembro', 'Add member')}
               </label>
               <form
                 className="grid sm:grid-cols-[1fr_1fr_auto] gap-2 sm:items-end"
@@ -602,19 +607,19 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
                   setNewMemberEmail('');
                 }}
               >
-                <Field label="Nombre">
+                <Field label={tr('Nombre', 'Name')}>
                   {(id) => (
                     <TextInput
                       id={id}
                       disabled={!isAdmin}
                       value={newMemberName}
                       onChange={(e) => setNewMemberName(e.target.value)}
-                      placeholder="Ej. Lucas Solís"
+                      placeholder={tr('Ej. Lucas Solís', 'E.g. Alex Smith')}
                       enterKeyHint="next"
                     />
                   )}
                 </Field>
-                <Field label="Correo (opcional)">
+                <Field label={tr('Correo (opcional)', 'Email (optional)')}>
                   {(id) => (
                     <TextInput
                       id={id}
@@ -629,7 +634,7 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
                   )}
                 </Field>
                 <Button type="submit" disabled={!isAdmin || !newMemberName.trim()} className="min-h-12">
-                  <Plus className="w-4 h-4" /> Añadir
+                  <Plus className="w-4 h-4" /> {tr('Añadir', 'Add')}
                 </Button>
               </form>
             </div>
@@ -640,8 +645,8 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
           <div className="lg:col-span-5 space-y-4">
             <div className="card p-5 space-y-4">
               <div>
-                <h3 className="font-bold">Unirse a otro hogar</h3>
-                <p className="text-sm text-[var(--text-muted)]">Pide el código a alguien de ese hogar.</p>
+                <h3 className="font-bold">{tr('Unirse a otro hogar', 'Join another household')}</h3>
+                <p className="text-sm text-[var(--text-muted)]">{tr('Pide el código a alguien de ese hogar.', 'Ask someone in that household for the code.')}</p>
               </div>
               <form
                 className="space-y-3"
@@ -650,7 +655,7 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
                   void handleJoin();
                 }}
               >
-                <Field label="Código de invitación" hint="Tiene la forma GLS-XXXXX.">
+                <Field label={tr('Código de invitación', 'Invite code')} hint={tr('Tiene la forma GLS-XXXXX.', 'It looks like GLS-XXXXX.')}>
                   {(id) => (
                     <TextInput
                       id={id}
@@ -665,7 +670,7 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
                   )}
                 </Field>
                 <Button type="submit" variant="soft" block disabled={joinBusy || !joinCodeInput.trim()}>
-                  Unirme al hogar
+                  {tr('Unirme al hogar', 'Join household')}
                 </Button>
                 {joinStatusMsg && (
                   <p className="text-sm text-avocado-700 dark:text-avocado-300 font-semibold" role="status">
@@ -683,8 +688,8 @@ export const HouseholdAndSplitsView: React.FC<HouseholdAndSplitsViewProps> = ({
                   <ShieldCheck className="w-5 h-5" />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className="block font-semibold">Presupuesto, roles y comercios</span>
-                  <span className="block text-sm text-[var(--text-muted)]">Se cambian en Ajustes</span>
+                  <span className="block font-semibold">{tr('Presupuesto, roles y tiendas', 'Budget, roles and stores')}</span>
+                  <span className="block text-sm text-[var(--text-muted)]">{tr('Se cambian en Ajustes', 'Change them in Settings')}</span>
                 </span>
                 <ChevronRight className="w-4 h-4 text-[var(--text-muted)]" />
               </button>

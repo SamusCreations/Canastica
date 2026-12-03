@@ -18,11 +18,13 @@ import {
   PantryItem,
   Purchase,
   PurchaseItem,
+  PurchaseType,
   RestockPrediction,
   ShoppingListItem,
   StorageLocation,
   SupermarketStore,
   UserRole,
+  withAllCategories,
 } from '../types/grocery';
 
 export interface HouseholdSnapshot {
@@ -43,6 +45,10 @@ export interface HouseholdMembership {
 
 const MEMBER_ACCENTS = ['#2563eb', '#7c3aed', '#059669', '#e11d48', '#d97706', '#0891b2'];
 const RECEIPTS_BUCKET = 'receipts';
+
+/** Author of rows whose member deleted their account (the column is NULL in the database). */
+export const FORMER_MEMBER_ID = 'former-member';
+const dbUser = (id: string | undefined | null) => (!id || id === FORMER_MEMBER_ID ? null : id);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -166,7 +172,7 @@ function mapPurchaseItem(row: Row, supermarket: string): PurchaseItem {
     totalPrice: num(row.total_price),
     isShared: Boolean(row.is_shared),
     assignedTo: orUndefined(row.assigned_to),
-    createdBy: row.created_by,
+    createdBy: row.created_by ?? FORMER_MEMBER_ID,
     purchaseDate: String(row.purchase_date).slice(0, 10),
     supermarket,
   };
@@ -179,7 +185,7 @@ function mapPurchase(row: Row, imageUrl: string): Purchase {
     householdId: row.household_id,
     supermarket: row.supermarket,
     purchaseDate: String(row.purchase_date).slice(0, 10),
-    createdBy: row.created_by,
+    createdBy: row.created_by ?? FORMER_MEMBER_ID,
     subtotal: num(row.subtotal),
     discounts: num(row.discounts),
     taxes: num(row.taxes),
@@ -187,6 +193,7 @@ function mapPurchase(row: Row, imageUrl: string): Purchase {
     receiptImageUrl: imageUrl,
     notes: orUndefined(row.notes),
     inboundInvoiceId: orUndefined(row.inbound_invoice_id),
+    purchaseType: (row.purchase_type as PurchaseType | null) ?? 'super',
     items: items
       .slice()
       .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
@@ -210,7 +217,7 @@ function mapShoppingItem(row: Row): ShoppingListItem {
     isPredicted: Boolean(row.is_predicted),
     predictedReason: orUndefined(row.predicted_reason),
     store: orUndefined(row.store),
-    createdBy: row.created_by,
+    createdBy: row.created_by ?? FORMER_MEMBER_ID,
     createdAt: row.created_at,
   };
 }
@@ -229,7 +236,7 @@ function mapPantryItem(row: Row): PantryItem {
     purchasedDate: String(row.purchased_date).slice(0, 10),
     estimatedExpiryDate: String(row.estimated_expiry_date).slice(0, 10),
     status: row.status,
-    addedBy: row.added_by,
+    addedBy: row.added_by ?? FORMER_MEMBER_ID,
     fromShoppingList: Boolean(row.from_shopping_list),
   };
 }
@@ -237,8 +244,8 @@ function mapPantryItem(row: Row): PantryItem {
 function mapSettlement(row: Row): ExpenseSettlement {
   return {
     id: row.id,
-    fromMemberId: row.from_member_id,
-    toMemberId: row.to_member_id,
+    fromMemberId: row.from_member_id ?? FORMER_MEMBER_ID,
+    toMemberId: row.to_member_id ?? FORMER_MEMBER_ID,
     amount: num(row.amount),
     note: row.note ?? '',
     settledAt: row.settled_at,
@@ -436,7 +443,7 @@ export async function loadHouseholdSnapshot(
     minPurchasesForPrediction: num(hh.min_purchases_for_prediction) || 3,
     priceAlertThreshold: hh.price_alert_threshold != null ? num(hh.price_alert_threshold) : 10,
     members: (membersRes.data ?? []).map((r: Row, i: number) => mapMember(r, i)),
-    categories: (catRes.data ?? []).map(mapCategory),
+    categories: withAllCategories((catRes.data ?? []).map(mapCategory)),
     supermarkets: Array.isArray(hh.supermarkets) ? (hh.supermarkets as SupermarketStore[]) : [],
   };
 
@@ -530,20 +537,23 @@ async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 }
 
 /** Downscales camera photos so receipts upload fast on mobile data. */
-async function compressImage(blob: Blob, maxSide = 1600): Promise<Blob> {
+async function compressImage(blob: Blob, maxSide = 1400): Promise<Blob> {
   if (!blob.type.startsWith('image/') || blob.type === 'image/svg+xml') return blob;
   try {
     const bitmap = await createImageBitmap(blob);
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-    if (scale === 1 && blob.size < 900_000) return blob;
+    if (scale === 1 && blob.size < 250_000) return blob;
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
     canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const out = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', 0.82)
+      // WebP is ~30% smaller than JPEG at the same legibility; JPEG where unsupported
+      canvas.toBlob(resolve, 'image/webp', 0.7)
     );
-    return out ?? blob;
+    const fallback = out && out.type === 'image/webp' ? out : await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.7));
+    const best = fallback ?? blob;
+    return best.size < blob.size ? best : blob;
   } catch {
     return blob;
   }
@@ -563,6 +573,8 @@ async function uploadReceiptImage(
         ? 'svg'
         : blob.type === 'image/png'
           ? 'png'
+          : blob.type === 'image/webp'
+          ? 'webp'
           : blob.type === 'application/pdf'
             ? 'pdf'
             : /xml/.test(blob.type)
@@ -594,7 +606,7 @@ export async function insertPurchase(
   const { error } = await sb.from('purchases').insert({
     id: purchase.id,
     household_id: householdId,
-    created_by: purchase.createdBy,
+    created_by: dbUser(purchase.createdBy),
     supermarket: purchase.supermarket,
     purchase_date: purchase.purchaseDate,
     subtotal: purchase.subtotal,
@@ -604,6 +616,8 @@ export async function insertPurchase(
     receipt_image_path: imagePath,
     notes: purchase.notes ?? null,
     ...(purchase.inboundInvoiceId ? { inbound_invoice_id: purchase.inboundInvoiceId } : {}),
+    // Sent only when it isn't the default, so saving still works before the migration is applied
+    ...(purchase.purchaseType && purchase.purchaseType !== 'super' ? { purchase_type: purchase.purchaseType } : {}),
   });
   throwIfError(error, 'Guardando factura');
 
@@ -625,7 +639,7 @@ export async function insertPurchase(
         total_price: it.totalPrice,
         is_shared: it.isShared,
         assigned_to: it.isShared ? null : it.assignedTo ?? null,
-        created_by: it.createdBy,
+        created_by: dbUser(it.createdBy),
         purchase_date: it.purchaseDate,
       }))
     );
@@ -650,7 +664,7 @@ function purchaseItemRows(householdId: string, purchase: Purchase) {
     total_price: it.totalPrice,
     is_shared: it.isShared,
     assigned_to: it.isShared ? null : it.assignedTo ?? null,
-    created_by: it.createdBy,
+    created_by: dbUser(it.createdBy),
     purchase_date: it.purchaseDate,
   }));
 }
@@ -664,7 +678,7 @@ export async function updatePurchase(
   const { error } = await sb
     .from('purchases')
     .update({
-      created_by: purchase.createdBy,
+      created_by: dbUser(purchase.createdBy),
       supermarket: purchase.supermarket,
       purchase_date: purchase.purchaseDate,
       subtotal: purchase.subtotal,
@@ -672,6 +686,7 @@ export async function updatePurchase(
       taxes: purchase.taxes,
       total_amount: purchase.totalAmount,
       notes: purchase.notes ?? null,
+      ...(purchase.purchaseType ? { purchase_type: purchase.purchaseType } : {}),
     })
     .eq('id', purchase.id);
   throwIfError(error, 'Actualizando factura');
@@ -738,7 +753,7 @@ export async function insertShoppingItems(
       is_predicted: it.isPredicted,
       predicted_reason: it.predictedReason ?? null,
       store: it.store ?? null,
-      created_by: it.createdBy,
+      created_by: dbUser(it.createdBy),
       created_at: it.createdAt,
     }))
   );
@@ -798,7 +813,7 @@ export async function insertPantryItems(
       purchased_date: p.purchasedDate,
       estimated_expiry_date: p.estimatedExpiryDate,
       status: p.status,
-      added_by: p.addedBy,
+      added_by: dbUser(p.addedBy),
       from_shopping_list: Boolean(p.fromShoppingList),
     }))
   );
@@ -931,8 +946,8 @@ export async function insertSettlement(
   const { error } = await sb.from('expense_settlements').insert({
     id: s.id,
     household_id: householdId,
-    from_member_id: s.fromMemberId,
-    to_member_id: s.toMemberId,
+    from_member_id: dbUser(s.fromMemberId),
+    to_member_id: dbUser(s.toMemberId),
     amount: s.amount,
     note: s.note,
     settled_at: s.settledAt,

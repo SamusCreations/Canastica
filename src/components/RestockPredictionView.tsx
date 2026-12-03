@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { tr } from '../lib/i18n';
+import { Select } from './ui/Select';
 import {
   Activity,
   ChevronDown,
@@ -51,7 +53,7 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
   const lang = household.language;
 
   return (
-    <div className="space-y-3.5">
+    <div className="stagger space-y-3.5">
       {/* Compact Header & Configurable Engine Parameters */}
       <div className="liquid-glass rounded-xl p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -62,14 +64,14 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold">
-                  Motor de Predicción de Reposición con IA
+                  {tr('Predicción de reposición', 'Restock prediction')}
                 </h2>
                 <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-avocado-500/10 text-avocado-600 dark:text-avocado-400">
-                  Diario
+                  {tr('Diario', 'Daily')}
                 </span>
               </div>
               <p className="hidden sm:block text-[11px] text-[var(--text-muted)]">
-                Normalización a unidades base (ml, g, unid), tasa ponderada y ajuste a la última cantidad comprada
+                {tr('Según su ritmo de consumo', 'Based on how fast you use things')}
               </p>
             </div>
           </div>
@@ -78,7 +80,7 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <div className="liquid-glass-subtle rounded-lg p-1 flex items-center gap-1">
               <span className="text-[11px] font-semibold px-1.5 text-[var(--text-secondary)]">
-                Periodo:
+                {tr('Periodo:', 'Period:')}
               </span>
               {([3, 6, 12] as const).map((months) => (
                 <button
@@ -97,20 +99,18 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
 
             <div className="liquid-glass-subtle rounded-lg px-2.5 py-1 flex items-center gap-1.5">
               <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                Auto-Añadir:
+                {tr('Avisar:', 'Warn:')}
               </span>
-              <select
-                value={household.restockAlertDays}
-                onChange={(e) =>
-                  onUpdateSettings({ restockAlertDays: parseInt(e.target.value, 10) || 2 })
-                }
-                className="bg-transparent text-[11px] font-bold text-avocado-600 dark:text-avocado-400 focus:outline-none"
-              >
-                <option value={1}>≤ 1 día</option>
-                <option value={2}>≤ 2 días (Defecto)</option>
-                <option value={3}>≤ 3 días</option>
-                <option value={5}>≤ 5 días</option>
-              </select>
+              <Select
+                variant="inline"
+                value={String(household.restockAlertDays)}
+                onValueChange={(v) => onUpdateSettings({ restockAlertDays: parseInt(v, 10) || 2 })}
+                className="text-[11px] text-avocado-600 dark:text-avocado-400"
+                options={[1, 2, 3, 5].map((d) => ({
+                  value: String(d),
+                  label: `≤ ${d} ${household.language === 'en' ? (d === 1 ? 'day' : 'days') : d === 1 ? 'día' : 'días'}`,
+                }))}
+              />
             </div>
           </div>
         </div>
@@ -120,19 +120,19 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
           <div className="flex items-center gap-2 text-[var(--text-secondary)]">
             <Scale className="w-3.5 h-3.5 text-avocado-600 dark:text-avocado-400 shrink-0" />
             <span className="truncate">
-              <strong>1. Unidad Base:</strong> 1 Galón (3,785 ml) = 2×900ml + 2×1L
+              <strong>{tr('1. Unidad base:', '1. Base unit:')}</strong> {tr('1 galón (3785 ml) = 2×900 ml + 2×1 L', '1 gallon (3785 ml) = 2×900 ml + 2×1 L')}
             </span>
           </div>
           <div className="flex items-center gap-2 text-[var(--text-secondary)]">
             <Activity className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
             <span className="truncate">
-              <strong>2. Promedio Ponderado:</strong> Mayor peso a compras recientes
+              <strong>{tr('2. Promedio ponderado:', '2. Weighted average:')}</strong> {tr('más peso a lo reciente', 'recent purchases count more')}
             </span>
           </div>
           <div className="flex items-center gap-2 text-[var(--text-secondary)]">
             <Clock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="truncate">
-              <strong>3. Ajuste por Cantidad:</strong> 1,800 ml a 270 ml/d → ~7 días
+              <strong>{tr('3. Ajuste por cantidad:', '3. Quantity adjustment:')}</strong> {tr('1800 ml a 270 ml/día → ~7 días', '1800 ml at 270 ml/day → ~7 days')}
             </span>
           </div>
         </div>
@@ -221,7 +221,7 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
                 <div className="grid grid-cols-3 gap-1.5 text-center liquid-glass-subtle rounded-lg p-2">
                   <div>
                     <span className="text-[9px] uppercase text-[var(--text-muted)] block">
-                      Consumo
+                      {tr('Consumo', 'Usage')}
                     </span>
                     <span className="text-[11px] font-extrabold text-avocado-600 dark:text-avocado-400">
                       {pred.weightedDailyRate} {pred.baseUnit}/d
@@ -229,15 +229,15 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
                   </div>
                   <div>
                     <span className="text-[9px] uppercase text-[var(--text-muted)] block">
-                      Últ. Compra
+                      {tr('Últ. compra', 'Last buy')}
                     </span>
                     <span className="text-[11px] font-bold block truncate">
-                      {pred.lastPurchaseBaseQty.toLocaleString('es-CR')} {pred.baseUnit}
+                      {pred.lastPurchaseBaseQty.toLocaleString(lang === 'en' ? 'en-US' : 'es-CR')} {pred.baseUnit}
                     </span>
                   </div>
                   <div>
                     <span className="text-[9px] uppercase text-[var(--text-muted)] block">
-                      Duración
+                      {tr('Duración', 'Lasts')}
                     </span>
                     <span className="text-[11px] font-bold">
                       {pred.expectedDurationDays}d ({pred.purchaseCount}c)
@@ -261,13 +261,13 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
                       onClick={() => onRestockFeedback(pred.canonicalName, 'ran_out')}
                       className="px-2 py-1 rounded-md text-[10px] font-bold bg-rose-500/12 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 transition"
                     >
-                      Se acabó
+                      {tr('Se acabó', 'Ran out')}
                     </button>
                     <button
                       onClick={() => onRestockFeedback(pred.canonicalName, 'still_have_some')}
                       className="px-2 py-1 rounded-md text-[10px] font-bold bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 transition"
                     >
-                      Aún queda
+                      {tr('Aún queda', 'Still have some')}
                     </button>
                   </div>
 
@@ -281,19 +281,19 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
                           quantity: 1,
                           unit: pred.lastPurchaseDisplayQty,
                           isPredicted: true,
-                          predictedReason: `Predicción IA: ~${Math.round(pred.estimatedDaysRemaining)}d (${pred.weightedDailyRate} ${pred.baseUnit}/día)`,
+                          predictedReason: tr(`Se acaba en ~${Math.round(pred.estimatedDaysRemaining)} días`, `Runs out in ~${Math.round(pred.estimatedDaysRemaining)} days`),
                         })
                       }
                       className="px-2 py-1 rounded-md text-[10px] font-bold bg-avocado-500/12 hover:bg-avocado-500/20 text-avocado-700 dark:text-avocado-300 flex items-center gap-0.5 transition"
                     >
-                      <Plus className="w-3 h-3" /> Lista
+                      <Plus className="w-3 h-3" /> {tr('Lista', 'List')}
                     </button>
                     <button
                       onClick={() =>
                         setExpandedProduct(isExpanded ? null : pred.canonicalName)
                       }
                       className="p-1 rounded-md liquid-glass-subtle liquid-glass-interactive"
-                      title="Ver intervalos históricos"
+                      title={tr('Ver intervalos', 'See intervals')}
                     >
                       {isExpanded ? (
                         <ChevronUp className="w-3.5 h-3.5" />
@@ -310,21 +310,21 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
                 <div className="pt-2 border-t border-[var(--glass-border)] space-y-1.5 animate-spring-in">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="font-bold text-avocado-600 dark:text-avocado-400">
-                      Intervalos de Compra ({translateConfidence(pred.confidenceLevel, lang)})
+                      {tr('Intervalos', 'Intervals')} ({translateConfidence(pred.confidenceLevel, lang)})
                     </span>
                     <span className="text-[var(--text-muted)]">
-                      Factor usuario: ×{pred.feedbackMultiplier.toFixed(2)}
+                      {tr('Ajuste:', 'Adjustment:')} ×{pred.feedbackMultiplier.toFixed(2)}
                     </span>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-[10px]">
                       <thead>
                         <tr className="border-b border-[var(--glass-border)] text-[var(--text-muted)]">
-                          <th className="py-1 pr-1.5">Compra</th>
-                          <th className="py-1 pr-1.5">Cant. Base</th>
-                          <th className="py-1 pr-1.5">Días</th>
-                          <th className="py-1 pr-1.5">Tasa/Día</th>
-                          <th className="py-1">Peso</th>
+                          <th className="py-1 pr-1.5">{tr('Compra', 'Purchase')}</th>
+                          <th className="py-1 pr-1.5">{tr('Cant. base', 'Base qty')}</th>
+                          <th className="py-1 pr-1.5">{tr('Días', 'Days')}</th>
+                          <th className="py-1 pr-1.5">{tr('Por día', 'Per day')}</th>
+                          <th className="py-1">{tr('Peso', 'Weight')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--glass-border)]">
@@ -359,7 +359,7 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
           <div className="flex items-center gap-2">
             <Info className="w-3.5 h-3.5 text-avocado-600 dark:text-avocado-400 shrink-0" />
             <span className="text-[11px] font-bold text-[var(--text-secondary)]">
-              Recopilando Historial (Mín. {household.minPurchasesForPrediction} compras):
+              {tr('Aprendiendo', 'Learning')} ({tr('mín.', 'min.')} {household.minPurchasesForPrediction} {tr('compras', 'purchases')}):
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -370,7 +370,7 @@ export const RestockPredictionView: React.FC<RestockPredictionViewProps> = ({
               >
                 <span className="font-bold">{lp.canonicalName}</span>
                 <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-500/10 text-[var(--text-muted)]">
-                  {lp.purchaseCount}/{lp.requiredCount} compras
+                  {lp.purchaseCount}/{lp.requiredCount} {tr('compras', 'purchases')}
                 </span>
               </div>
             ))}

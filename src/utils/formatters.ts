@@ -9,6 +9,7 @@ import {
   LanguageCode,
   StorageLocation,
 } from '../types/grocery';
+import { getAppLanguage } from '../lib/i18n';
 
 export const CRC_TO_USD_RATE = 515; // 1 USD ≈ 515 CRC
 
@@ -51,9 +52,16 @@ const CATEGORY_ES_MAP: Record<GroceryCategory, string> = {
   Snacks: 'Snacks y Golosinas',
   'Cleaning & Home': 'Limpieza y Hogar',
   'Personal Care': 'Cuidado Personal',
+  'Pharmacy & Health': 'Farmacia y Salud',
+  'Hardware & Tools': 'Ferretería',
+  Technology: 'Tecnología',
+  'Clothing & Shoes': 'Ropa y Calzado',
+  'Home & Furniture': 'Hogar y Muebles',
+  Pets: 'Mascotas',
+  Other: 'Otros',
 };
 
-export function translateCategory(cat: GroceryCategory, lang: LanguageCode = 'es'): string {
+export function translateCategory(cat: GroceryCategory, lang: LanguageCode = getAppLanguage()): string {
   if (lang === 'en') return cat;
   return CATEGORY_ES_MAP[cat] || cat;
 }
@@ -65,14 +73,35 @@ const STORAGE_ES_MAP: Record<StorageLocation, string> = {
   Household: 'Limpieza / Hogar',
 };
 
-export function translateStorage(loc: StorageLocation, lang: LanguageCode = 'es'): string {
+export function translateStorage(loc: StorageLocation, lang: LanguageCode = getAppLanguage()): string {
   if (lang === 'en') return loc;
   return STORAGE_ES_MAP[loc] || loc;
 }
 
-export function translateConfidence(level: ConfidenceLevel, lang: LanguageCode = 'es'): string {
+export function translateConfidence(level: ConfidenceLevel, lang: LanguageCode = getAppLanguage()): string {
   if (lang === 'en') return `${level} confidence`;
   if (level === 'high') return 'Confianza Alta';
   if (level === 'medium') return 'Confianza Media';
   return 'Confianza Baja';
+}
+
+const STORE_TYPE_EN: Record<string, string> = {
+  'Cadena Nacional': 'Supermarket chain',
+  'Club Mayorista': 'Wholesale club',
+  'Abastecedor / Pulpería': 'Corner store',
+  'Feria del Agricultor': "Farmers' market",
+  'Carnicería / Especialidad': 'Butcher / specialty',
+  Ferretería: 'Hardware store',
+  Tecnología: 'Electronics store',
+  'Tienda de ropa': 'Clothing store',
+  Farmacia: 'Pharmacy',
+  'Tienda por departamentos': 'Department store',
+  'Tienda en línea': 'Online store',
+  Restaurante: 'Restaurant',
+  Otro: 'Other',
+};
+
+/** Store kinds are stored in Spanish; this shows them in the app language. */
+export function translateStoreType(type: string): string {
+  return getAppLanguage() === 'en' ? STORE_TYPE_EN[type] ?? type : type;
 }
