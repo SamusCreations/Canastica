@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
+import { tr } from '../lib/i18n';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   Bell,
+  Bug,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
-  Download,
   Home,
   Inbox,
   LifeBuoy,
@@ -26,6 +27,7 @@ import {
   Tag,
   Trash2,
   User,
+  UserX,
   Wallet,
 } from 'lucide-react';
 import { openReportProblem } from '../lib/reportProblem';
@@ -38,14 +40,18 @@ import {
   Purchase,
   SupermarketStore,
   SupermarketType,
+  SUPERMARKET_TYPES,
   UserRole,
 } from '../types/grocery';
-import { exportPurchasesToCsv } from '../utils/exportCsv';
-import { formatCurrency } from '../utils/formatters';
-import { getTodayIso } from '../utils/dates';
+import { formatCurrency, translateStoreType } from '../utils/formatters';
 import { Avatar } from './Avatar';
 import { InstallAppSettings, NotificationSettings } from './DeviceSettings';
 import { SummarySettings } from './SummarySettings';
+import { DeleteAccountSheet } from './DeleteAccountSheet';
+import { HelpFaq } from './HelpFaq';
+import { openDevConsole } from '../lib/devConsolePanel';
+import { isDeveloperMode } from '../lib/devConsole';
+import { ExportPurchasesForm } from './ExportPurchases';
 import { Button, Field, FormSection, MoneyInput, Segmented, SelectInput, Stepper, TextInput } from './ui/Form';
 import type { ThemePref } from '../App';
 
@@ -98,28 +104,21 @@ interface SettingsViewProps {
   onToast: (text: string, kind?: 'error' | 'success') => void;
 }
 
-const SECTIONS: { id: SettingsSectionId; label: string; desc: string; icon: typeof User }[] = [
-  { id: 'cuenta', label: 'Cuenta', desc: 'Perfil, hogares y sesión', icon: User },
-  { id: 'hogar', label: 'Hogar y miembros', desc: 'Invitaciones y roles', icon: Home },
-  { id: 'presupuesto', label: 'Presupuesto', desc: 'Monto mensual del hogar', icon: Wallet },
-  { id: 'apariencia', label: 'Apariencia e idioma', desc: 'Tema, idioma y moneda', icon: Palette },
-  { id: 'notificaciones', label: 'Notificaciones', desc: 'Avisos en este dispositivo', icon: Bell },
-  { id: 'reposicion', label: 'Reposición', desc: 'Cuándo avisar que algo se acaba', icon: RefreshCw },
-  { id: 'precios', label: 'Precios y súpers', desc: 'Alertas y comercios', icon: Tag },
-  { id: 'resumenes', label: 'Resúmenes', desc: 'Semanal o mensual', icon: Newspaper },
-  { id: 'facturas', label: 'Facturas por correo', desc: 'Tu dirección para facturas', icon: Inbox },
-  { id: 'datos', label: 'Datos y dispositivo', desc: 'Exportar, instalar y modo prueba', icon: ShieldCheck },
-  { id: 'ayuda', label: 'Ayuda', desc: 'Reportar un problema', icon: LifeBuoy },
-];
+const sections = (): { id: SettingsSectionId; label: string; desc: string; icon: typeof User }[] => [
+  { id: 'cuenta', label: tr('Cuenta', 'Account'), desc: tr('Perfil y sesión', 'Profile and session'), icon: User },
+  { id: 'hogar', label: tr('Hogar', 'Household'), desc: tr('Miembros y roles', 'Members and roles'), icon: Home },
+  { id: 'presupuesto', label: tr('Presupuesto', 'Budget'), desc: tr('Monto mensual', 'Monthly amount'), icon: Wallet },
+  { id: 'apariencia', label: tr('Apariencia', 'Appearance'), desc: tr('Tema, idioma y moneda', 'Theme, language and currency'), icon: Palette },
+  { id: 'notificaciones', label: tr('Notificaciones', 'Notifications'), desc: tr('Avisos', 'Alerts'), icon: Bell },
+  { id: 'reposicion', label: tr('Reposición', 'Restock'), desc: tr('Cuándo avisar', 'When to warn'), icon: RefreshCw },
+  { id: 'precios', label: tr('Precios y tiendas', 'Prices and stores'), desc: tr('Alertas y comercios', 'Alerts and stores'), icon: Tag },
+  { id: 'resumenes', label: tr('Resúmenes', 'Summaries'), desc: tr('Semanal o mensual', 'Weekly or monthly'), icon: Newspaper },
+  { id: 'facturas', label: tr('Facturas por correo', 'Invoices by email'), desc: tr('Tu correo de facturas', 'Your invoice address'), icon: Inbox },
+  { id: 'datos', label: tr('Datos', 'Data'), desc: tr('Exportar e instalar', 'Export and install'), icon: ShieldCheck },
+  { id: 'ayuda', label: tr('Ayuda', 'Help'), desc: tr('Preguntas y reportes', 'Questions and reports'), icon: LifeBuoy },
+]
 
-const STORE_TYPES: SupermarketType[] = [
-  'Cadena Nacional',
-  'Club Mayorista',
-  'Abastecedor / Pulpería',
-  'Feria del Agricultor',
-  'Carnicería / Especialidad',
-  'Otro',
-];
+const STORE_TYPES = SUPERMARKET_TYPES;
 
 /** Card that groups rows/fields inside a section. */
 const Panel: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
@@ -128,7 +127,7 @@ const Panel: React.FC<{ children: React.ReactNode; className?: string }> = ({ ch
 
 const AdminNote: React.FC = () => (
   <p className="flex items-center gap-2 text-sm text-[var(--text-muted)] rounded-xl bg-[var(--glass-bg-subtle)] px-3 py-2.5">
-    <Lock className="w-4 h-4 shrink-0" /> Solo un administrador del hogar puede cambiar esto.
+    <Lock className="w-4 h-4 shrink-0" /> {tr('Solo un admin puede cambiar esto.', 'Only an admin can change this.')}
   </p>
 );
 
@@ -136,14 +135,14 @@ const AdminNote: React.FC = () => (
 export const SettingsView: React.FC<SettingsViewProps> = (props) => {
   const { section, onSectionChange, mode, household } = props;
   const isCloud = mode === 'cloud';
-  const visible = SECTIONS;
+  const visible = sections();
   const active = section ?? null;
   // Desktop always shows a section; phones show the list until one is chosen
   const desktopActive = active ?? 'cuenta';
 
   return (
     <div className="lg:grid lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] lg:gap-8 lg:items-start">
-      <nav aria-label="Secciones de ajustes" className={`${active ? 'hidden lg:block' : ''} lg:sticky lg:top-0`}>
+      <nav aria-label={tr('Secciones de ajustes', 'Settings sections')} className={`${active ? 'hidden lg:block' : ''} lg:sticky lg:top-0`}>
         <div className="card p-4 mb-3 flex items-center gap-3 lg:hidden">
           <Avatar
             name={props.member.name}
@@ -154,7 +153,7 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
           <div className="min-w-0 flex-1">
             <p className="font-bold truncate">{props.member.name}</p>
             <p className="text-sm text-[var(--text-muted)] truncate">
-              {household.name} · {props.member.role === 'admin' ? 'Admin' : 'Miembro'}
+              {household.name} · {props.member.role === 'admin' ? 'Admin' : tr('Miembro', 'Member')}
             </p>
           </div>
         </div>
@@ -187,7 +186,7 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
           })}
         </ul>
         <p className="text-xs text-[var(--text-muted)] text-center mt-4 lg:text-left lg:px-2">
-          Canastica · {isCloud ? 'Cuenta conectada' : 'Modo prueba'}
+          Canastica · {isCloud ? tr('Cuenta conectada', 'Signed in') : tr('Modo prueba', 'Demo mode')}
         </p>
       </nav>
 
@@ -196,7 +195,7 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
           onClick={() => onSectionChange(null)}
           className="lg:hidden -ml-1 mb-3 inline-flex items-center gap-1 min-h-10 pr-3 text-sm font-semibold text-avocado-700 dark:text-avocado-300"
         >
-          <ChevronLeft className="w-5 h-5" /> Ajustes
+          <ChevronLeft className="w-5 h-5" /> {tr('Ajustes', 'Settings')}
         </button>
         <SectionBody {...props} sectionId={desktopActive} />
       </div>
@@ -205,7 +204,7 @@ export const SettingsView: React.FC<SettingsViewProps> = (props) => {
 };
 
 const SectionHeader: React.FC<{ id: SettingsSectionId }> = ({ id }) => {
-  const meta = SECTIONS.find((s) => s.id === id)!;
+  const meta = sections().find((s) => s.id === id)!;
   return (
     <header className="mb-4">
       <h2 className="text-xl font-bold tracking-tight">{meta.label}</h2>
@@ -217,9 +216,9 @@ const SectionHeader: React.FC<{ id: SettingsSectionId }> = ({ id }) => {
 const SectionBody: React.FC<SettingsViewProps & { sectionId: SettingsSectionId }> = (props) => {
   const { sectionId } = props;
   return (
-    <div className="max-w-3xl">
+    <div key={sectionId} className="max-w-3xl animate-page-in">
       <SectionHeader id={sectionId} />
-      <div className="space-y-4">
+      <div className="space-y-4 stagger">
         {sectionId === 'cuenta' && <AccountSection {...props} />}
         {sectionId === 'hogar' && <HouseholdSection {...props} />}
         {sectionId === 'presupuesto' && <BudgetSection {...props} />}
@@ -236,44 +235,56 @@ const SectionBody: React.FC<SettingsViewProps & { sectionId: SettingsSectionId }
             {props.mode === 'cloud' && props.sb && props.userId ? (
               <SummarySettings sb={props.sb} userId={props.userId} householdId={props.householdId} onToast={props.onToast} />
             ) : (
-              <p className="text-sm text-[var(--text-muted)]">Los resúmenes por correo y notificación requieren iniciar sesión.</p>
+              <p className="text-sm text-[var(--text-muted)]">{tr('Los resúmenes por correo y notificación requieren iniciar sesión.', 'Email and push summaries need you to sign in.')}</p>
             )}
           </Panel>
         )}
         {sectionId === 'facturas' && (
           <Panel className="space-y-3">
             <p className="text-sm text-[var(--text-secondary)]">
-              Recibe una dirección de correo propia del hogar. Las facturas electrónicas que lleguen ahí se registran solas o
-              quedan listas para revisar.
+              {tr(
+                'Recibe una dirección de correo propia del hogar. Las facturas electrónicas que lleguen ahí se registran solas o quedan listas para revisar.',
+                'Get an email address for your household. E-invoices sent there are saved on their own or wait for your review.'
+              )}
             </p>
             {props.onOpenEmailInvoices ? (
               <Button onClick={props.onOpenEmailInvoices}>
-                <Inbox className="w-4 h-4" /> Configurar facturas por correo
+                <Inbox className="w-4 h-4" /> {tr('Configurar facturas por correo', 'Set up invoices by email')}
               </Button>
             ) : (
               <p className="text-sm text-[var(--text-muted)]">
                 {props.mode === 'cloud'
-                  ? 'Esta función todavía no está activada en este ambiente.'
-                  : 'Disponible al iniciar sesión con tu cuenta.'}
+                  ? tr('Esta función todavía no está activada en este ambiente.', 'This feature is not enabled in this environment yet.')
+                  : tr('Disponible al iniciar sesión con tu cuenta.', 'Available when you sign in with your account.')}
               </p>
             )}
           </Panel>
         )}
         {sectionId === 'datos' && <DataSection {...props} />}
         {sectionId === 'ayuda' && (
-          <Panel className="space-y-3">
-            {props.mode === 'cloud' ? (
-              <Button variant="soft" onClick={() => openReportProblem()}>
-                <MessageSquareWarning className="w-4 h-4" /> Reportar un problema
-              </Button>
-            ) : (
-              <p className="text-sm text-[var(--text-muted)]">Para reportar un problema inicia sesión con tu cuenta.</p>
-            )}
-            <p className="text-sm text-[var(--text-secondary)]">
-              Para agregar productos desde otra app, usa <strong>Compartir → Canastica</strong> (con la app instalada) o el
-              botón <strong>Pegar lista</strong> en la lista de compras.
-            </p>
-          </Panel>
+          <>
+            <Panel>
+              <FormSection title={tr('Preguntas frecuentes', 'Frequently asked questions')}>
+                <HelpFaq lang={props.household.language} />
+              </FormSection>
+            </Panel>
+            <Panel className="flex flex-col sm:flex-row gap-2">
+              {props.mode === 'cloud' ? (
+                <Button variant="soft" onClick={() => openReportProblem()}>
+                  <MessageSquareWarning className="w-4 h-4" /> {tr('Reportar un problema', 'Report a problem')}
+                </Button>
+              ) : (
+                <p className="text-sm text-[var(--text-muted)]">
+                  {tr('Para reportar un problema inicia sesión con tu cuenta.', 'Sign in with your account to report a problem.')}
+                </p>
+              )}
+              {isDeveloperMode() && (
+                <Button variant="secondary" onClick={openDevConsole}>
+                  <Bug className="w-4 h-4" /> {tr('Consola de desarrollador', 'Developer console')}
+                </Button>
+              )}
+            </Panel>
+          </>
         )}
       </div>
     </div>
@@ -289,20 +300,23 @@ const AccountSection: React.FC<SettingsViewProps> = ({
   householdId,
   memberships,
   syncBadge,
+  sb,
   onSwitchHousehold,
   onSwitchDemoMember,
   onResetDemoData,
   onSignOut,
   onExitDemo,
-}) => (
+}) => {
+  const [deleting, setDeleting] = useState(false);
+  return (
   <>
     <Panel className="flex items-center gap-4">
       <Avatar name={member.name} src={member.avatarUrl} color={member.accentColor} className="w-14 h-14" />
       <div className="min-w-0 flex-1">
         <p className="text-lg font-bold truncate">{member.name}</p>
-        <p className="text-sm text-[var(--text-muted)] truncate">{member.email || 'Sin correo'}</p>
+        <p className="text-sm text-[var(--text-muted)] truncate">{member.email || tr('Sin correo', 'No email')}</p>
         <p className="text-xs font-semibold text-avocado-700 dark:text-avocado-300 mt-0.5">
-          {member.role === 'admin' ? 'Administrador' : 'Miembro'} de {household.name}
+          {member.role === 'admin' ? tr('Administrador', 'Admin') : tr('Miembro', 'Member')} {tr('de', 'of')} {household.name}
         </p>
       </div>
       <span className="hidden sm:inline-flex">{syncBadge}</span>
@@ -310,7 +324,7 @@ const AccountSection: React.FC<SettingsViewProps> = ({
 
     {mode === 'cloud' && memberships.length > 1 && (
       <Panel>
-        <FormSection title="Tus hogares" description="Cambia el hogar que estás viendo.">
+        <FormSection title={tr('Tus hogares', 'Your households')} description={tr('Cambia el hogar que estás viendo.', 'Switch the household you are viewing.')}>
           <ul className="divide-y divide-[var(--glass-border)]">
             {memberships.map((m) => (
               <li key={m.householdId}>
@@ -337,24 +351,42 @@ const AccountSection: React.FC<SettingsViewProps> = ({
         <>
           {onSwitchDemoMember && (
             <Button variant="secondary" onClick={onSwitchDemoMember}>
-              <Repeat className="w-4 h-4" /> Ver como otro miembro
+              <Repeat className="w-4 h-4" /> {tr('Ver como otro miembro', 'View as another member')}
             </Button>
           )}
           <Button variant="secondary" onClick={onResetDemoData}>
-            <RefreshCw className="w-4 h-4" /> Restablecer datos de ejemplo
+            <RefreshCw className="w-4 h-4" /> {tr('Restablecer datos de ejemplo', 'Reset sample data')}
           </Button>
           <Button onClick={onExitDemo}>
-            <LogOut className="w-4 h-4" /> Salir del modo prueba
+            <LogOut className="w-4 h-4" /> {tr('Salir del modo prueba', 'Leave demo mode')}
           </Button>
         </>
       ) : (
         <Button variant="danger" onClick={onSignOut}>
-          <LogOut className="w-4 h-4" /> Cerrar sesión
+          <LogOut className="w-4 h-4" /> {tr('Cerrar sesión', 'Sign out')}
         </Button>
       )}
     </Panel>
+
+    {mode === 'cloud' && sb && (
+      <Panel>
+        <FormSection
+          title={tr('Eliminar cuenta', 'Delete account')}
+          description={tr(
+            'Borra tu cuenta. Si eres el único admin, otro miembro queda a cargo; si estás solo, se borra el hogar.',
+            'Deletes your account. If you are the only admin another member takes over; if you are alone, the household is deleted.'
+          )}
+        >
+          <Button variant="danger" onClick={() => setDeleting(true)}>
+            <UserX className="w-4 h-4" /> {tr('Eliminar mi cuenta', 'Delete my account')}
+          </Button>
+        </FormSection>
+      </Panel>
+    )}
+    {deleting && sb && <DeleteAccountSheet sb={sb} onClose={() => setDeleting(false)} onDeleted={onSignOut} />}
   </>
-);
+  );
+};
 
 const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mode, member, onUpdateMemberRole, onGoToHousehold, onToast }) => {
   const [copied, setCopied] = useState(false);
@@ -362,7 +394,10 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mod
   const canEdit = isAdmin || mode === 'demo';
 
   const share = async () => {
-    const text = `Únete a nuestro hogar "${household.name}" en Canastica: ${inviteUrl} (código ${household.inviteCode})`;
+    const text = tr(
+      `Únete a nuestro hogar "${household.name}" en Canastica: ${inviteUrl} (código ${household.inviteCode})`,
+      `Join our household "${household.name}" on Canastica: ${inviteUrl} (code ${household.inviteCode})`
+    );
     if (navigator.share) {
       try {
         await navigator.share({ title: 'Canastica', text, url: inviteUrl });
@@ -376,7 +411,7 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mod
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      onToast('No se pudo copiar. Comparte el código que ves en pantalla.');
+      onToast(tr('No se pudo copiar. Comparte el código que ves en pantalla.', 'Could not copy. Share the code shown on screen.'));
     }
   };
 
@@ -385,11 +420,11 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mod
       <Panel className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-sm text-[var(--text-muted)]">Hogar</p>
+            <p className="text-sm text-[var(--text-muted)]">{tr('Hogar', 'Household')}</p>
             <p className="text-lg font-bold truncate">{household.name}</p>
           </div>
           <div className="text-right">
-            <p className="text-sm text-[var(--text-muted)]">Código</p>
+            <p className="text-sm text-[var(--text-muted)]">{tr('Código', 'Code')}</p>
             <p className="text-lg font-bold tracking-widest text-avocado-700 dark:text-avocado-300 select-all">
               {household.inviteCode}
             </p>
@@ -397,26 +432,26 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mod
         </div>
         <div className="grid sm:grid-cols-2 gap-2">
           <Button onClick={() => void share()}>
-            <Share2 className="w-4 h-4" /> Invitar a alguien
+            <Share2 className="w-4 h-4" /> {tr('Invitar a alguien', 'Invite someone')}
           </Button>
           <Button
             variant="secondary"
             onClick={() =>
               navigator.clipboard
                 ?.writeText(household.inviteCode)
-                .then(() => onToast('Código copiado', 'success'))
-                .catch(() => onToast('No se pudo copiar el código.'))
+                .then(() => onToast(tr('Código copiado', 'Code copied'), 'success'))
+                .catch(() => onToast(tr('No se pudo copiar el código.', 'Could not copy the code.')))
             }
           >
-            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} Copiar código
+            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {tr('Copiar código', 'Copy code')}
           </Button>
         </div>
       </Panel>
 
       <Panel>
         <FormSection
-          title={`Miembros (${household.members.length})`}
-          description="Los administradores cambian presupuesto, reposición y roles."
+          title={`${tr('Miembros', 'Members')} (${household.members.length})`}
+          description={tr('Los administradores cambian presupuesto, reposición y roles.', 'Admins change the budget, restock and roles.')}
         >
           <ul className="divide-y divide-[var(--glass-border)]">
             {household.members.map((m) => (
@@ -425,19 +460,19 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mod
                 <div className="flex-1 min-w-[120px]">
                   <p className="font-semibold truncate">
                     {m.name}
-                    {m.id === member.id && <span className="text-[var(--text-muted)] font-normal"> (tú)</span>}
+                    {m.id === member.id && <span className="text-[var(--text-muted)] font-normal"> ({tr('tú', 'you')})</span>}
                   </p>
-                  <p className="text-xs text-[var(--text-muted)] truncate">{m.email || 'Sin correo'}</p>
+                  <p className="text-xs text-[var(--text-muted)] truncate">{m.email || tr('Sin correo', 'No email')}</p>
                 </div>
                 <div className="w-full sm:w-56">
                   <Segmented
-                    aria-label={`Rol de ${m.name}`}
+                    aria-label={`${tr('Rol de', 'Role of')} ${m.name}`}
                     value={m.role}
                     disabled={!canEdit}
                     onChange={(role) => onUpdateMemberRole(m.id, role)}
                     options={[
                       { value: 'admin', label: 'Admin' },
-                      { value: 'member', label: 'Miembro' },
+                      { value: 'member', label: tr('Miembro', 'Member') },
                     ]}
                   />
                 </div>
@@ -447,7 +482,7 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mod
         </FormSection>
       </Panel>
       <Button variant="ghost" onClick={onGoToHousehold}>
-        Ver saldos y actividad del hogar <ChevronRight className="w-4 h-4" />
+        {tr('Ver saldos y actividad del hogar', 'See balances and activity')} <ChevronRight className="w-4 h-4" />
       </Button>
     </>
   );
@@ -461,13 +496,13 @@ const BudgetSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mode, 
     <Panel className="space-y-4">
       {!canEdit && <AdminNote />}
       <Field
-        label="Presupuesto mensual del hogar"
-        hint={`Se guarda en colones. Actual: ${formatCurrency(household.monthlyBudget, 'CRC')}`}
+        label={tr('Presupuesto mensual del hogar', 'Monthly household budget')}
+        hint={`${tr('Se guarda en colones. Actual:', 'Stored in colones. Current:')} ${formatCurrency(household.monthlyBudget, household.currency)}`}
       >
         {(id) => (
           <MoneyInput
             id={id}
-            symbol="₡"
+            currency={household.currency}
             value={budget}
             disabled={!canEdit}
             step={1000}
@@ -489,7 +524,7 @@ const BudgetSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mode, 
                 : 'border-[var(--input-border)] text-[var(--text-secondary)] hover:border-avocado-400'
             }`}
           >
-            {formatCurrency(v, 'CRC', true)}
+            {formatCurrency(v, household.currency, true)}
           </button>
         ))}
       </div>
@@ -498,10 +533,10 @@ const BudgetSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mode, 
           disabled={!canEdit || !dirty || budget <= 0}
           onClick={() => {
             onUpdateSettings({ monthlyBudget: Math.round(budget) });
-            onToast('Presupuesto actualizado', 'success');
+            onToast(tr('Presupuesto actualizado', 'Budget updated'), 'success');
           }}
         >
-          Guardar presupuesto
+          {tr('Guardar presupuesto', 'Save budget')}
         </Button>
       </div>
     </Panel>
@@ -510,24 +545,24 @@ const BudgetSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mode, 
 
 const AppearanceSection: React.FC<SettingsViewProps> = ({ themePref, household, onSetThemePref, onChangeCurrency, onChangeLanguage }) => (
   <Panel className="space-y-5">
-    <Field label="Tema" hint="«Sistema» sigue el modo claro u oscuro de tu dispositivo.">
+    <Field label={tr('Tema', 'Theme')} hint={tr('«Sistema» sigue el modo claro u oscuro de tu dispositivo.', '“System” follows your device’s light or dark mode.')}>
       {() => (
         <Segmented
-          aria-label="Tema"
+          aria-label={tr('Tema', 'Theme')}
           value={themePref}
           onChange={onSetThemePref}
           options={[
-            { value: 'system', label: <><Monitor className="w-4 h-4" /> Sistema</> },
-            { value: 'light', label: <><Sun className="w-4 h-4" /> Claro</> },
-            { value: 'dark', label: <><Moon className="w-4 h-4" /> Oscuro</> },
+            { value: 'system', label: <><Monitor className="w-4 h-4" /> {tr('Sistema', 'System')}</> },
+            { value: 'light', label: <><Sun className="w-4 h-4" /> {tr('Claro', 'Light')}</> },
+            { value: 'dark', label: <><Moon className="w-4 h-4" /> {tr('Oscuro', 'Dark')}</> },
           ]}
         />
       )}
     </Field>
-    <Field label="Idioma">
+    <Field label={tr('Idioma', 'Language')}>
       {() => (
         <Segmented
-          aria-label="Idioma"
+          aria-label={tr('Idioma', 'Language')}
           value={household.language}
           onChange={onChangeLanguage}
           options={[
@@ -537,15 +572,15 @@ const AppearanceSection: React.FC<SettingsViewProps> = ({ themePref, household, 
         />
       )}
     </Field>
-    <Field label="Moneda" hint="Solo cambia cómo se muestran los montos en este dispositivo.">
+    <Field label={tr('Moneda', 'Currency')} hint={tr('Cambia cómo ves y escribes los montos en este dispositivo. Se guardan en colones.', 'Changes how you see and type amounts on this device. They are stored in colones.')}>
       {() => (
         <Segmented
-          aria-label="Moneda"
+          aria-label={tr('Moneda', 'Currency')}
           value={household.currency}
           onChange={onChangeCurrency}
           options={[
             { value: 'CRC', label: '₡ Colones' },
-            { value: 'USD', label: '$ Dólares' },
+            { value: 'USD', label: tr('$ Dólares', '$ Dollars') },
           ]}
         />
       )}
@@ -565,27 +600,27 @@ const RestockSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mode,
   return (
     <Panel className="space-y-5">
       {!canEdit && <AdminNote />}
-      <Field label="Historial que se analiza" hint="Más meses = predicción más estable; menos meses = reacciona más rápido.">
+      <Field label={tr('Historial que se analiza', 'History analyzed')} hint={tr('Más meses = predicción más estable; menos meses = reacciona más rápido.', 'More months = steadier predictions; fewer months = reacts faster.')}>
         {() => (
           <Segmented
-            aria-label="Meses de historial"
+            aria-label={tr('Meses de historial', 'Months of history')}
             value={String(lookback) as '3' | '6' | '12'}
             disabled={!canEdit}
             onChange={(v) => setLookback(Number(v) as 3 | 6 | 12)}
             options={[
-              { value: '3', label: '3 meses' },
-              { value: '6', label: '6 meses' },
-              { value: '12', label: '12 meses' },
+              { value: '3', label: tr('3 meses', '3 months') },
+              { value: '6', label: tr('6 meses', '6 months') },
+              { value: '12', label: tr('12 meses', '12 months') },
             ]}
           />
         )}
       </Field>
       <div className="grid sm:grid-cols-2 gap-5">
-        <Field label="Avisar con anticipación" hint="Días antes de que se acabe un producto.">
-          {() => <Stepper label="días de anticipación" value={alertDays} min={1} max={30} onChange={setAlertDays} />}
+        <Field label={tr('Avisar con anticipación', 'Warn ahead')} hint={tr('Días antes de que se acabe un producto.', 'Days before a product runs out.')}>
+          {() => <Stepper label={tr('días de anticipación', 'days ahead')} value={alertDays} min={1} max={30} onChange={setAlertDays} />}
         </Field>
-        <Field label="Compras mínimas para predecir" hint="Cuántas veces debes haber comprado algo.">
-          {() => <Stepper label="compras mínimas" value={minPurchases} min={2} max={10} onChange={setMinPurchases} />}
+        <Field label={tr('Compras mínimas para predecir', 'Purchases needed to predict')} hint={tr('Cuántas veces debes haber comprado algo.', 'How many times you must have bought something.')}>
+          {() => <Stepper label={tr('compras mínimas', 'minimum purchases')} value={minPurchases} min={2} max={10} onChange={setMinPurchases} />}
         </Field>
       </div>
       <div className="flex justify-end">
@@ -593,10 +628,10 @@ const RestockSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mode,
           disabled={!canEdit || !dirty}
           onClick={() => {
             onUpdateSettings({ restockLookbackMonths: lookback, restockAlertDays: alertDays, minPurchasesForPrediction: minPurchases });
-            onToast('Ajustes de reposición guardados', 'success');
+            onToast(tr('Ajustes de reposición guardados', 'Restock settings saved'), 'success');
           }}
         >
-          Guardar cambios
+          {tr('Guardar cambios', 'Save changes')}
         </Button>
       </div>
     </Panel>
@@ -628,13 +663,13 @@ const PricesSection: React.FC<SettingsViewProps> = ({
     <>
       <Panel className="space-y-4">
         {!canEdit && <AdminNote />}
-        <Field label="Avisar cuando un producto suba" hint="Comparado con lo que pagaste la última vez.">
+        <Field label={tr('Avisar cuando un producto suba', 'Warn when a product goes up')} hint={tr('Comparado con lo que pagaste la última vez.', 'Compared with what you paid last time.')}>
           {() => (
             <div className="flex items-center gap-3">
               <div className="w-44">
-                <Stepper label="porcentaje" value={threshold} min={1} max={50} onChange={setThreshold} />
+                <Stepper label={tr('porcentaje', 'percent')} value={threshold} min={1} max={50} onChange={setThreshold} />
               </div>
-              <span className="text-[15px] font-semibold">% o más</span>
+              <span className="text-[15px] font-semibold">{tr('% o más', '% or more')}</span>
             </div>
           )}
         </Field>
@@ -643,16 +678,16 @@ const PricesSection: React.FC<SettingsViewProps> = ({
             disabled={!canEdit || threshold === current}
             onClick={() => {
               onUpdateSettings({ priceAlertThreshold: threshold });
-              onToast('Umbral de alertas guardado', 'success');
+              onToast(tr('Umbral de alertas guardado', 'Alert threshold saved'), 'success');
             }}
           >
-            Guardar umbral
+            {tr('Guardar umbral', 'Save threshold')}
           </Button>
         </div>
       </Panel>
 
       <Panel>
-        <FormSection title="Comercios" description="Aparecen al registrar compras y en el comparador de precios.">
+        <FormSection title={tr('Comercios', 'Stores')} description={tr('Aparecen al registrar compras y en el comparador de precios.', 'They show up when adding purchases and in the price comparison.')}>
           <ul className="divide-y divide-[var(--glass-border)]">
             {household.supermarkets.map((s) => (
               <li key={s.id} className="py-2.5 flex items-center gap-3">
@@ -660,7 +695,7 @@ const PricesSection: React.FC<SettingsViewProps> = ({
                 <span className="flex-1 min-w-0">
                   <span className="block text-[15px] font-medium truncate">{s.name}</span>
                   <span className="block text-xs text-[var(--text-muted)] truncate">
-                    {s.type}
+                    {translateStoreType(s.type)}
                     {s.locationHint ? ` · ${s.locationHint}` : ''}
                   </span>
                 </span>
@@ -668,7 +703,7 @@ const PricesSection: React.FC<SettingsViewProps> = ({
                   <button
                     onClick={() => onDeleteSupermarket(s.id)}
                     className="w-10 h-10 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-coral-500 hover:bg-coral-500/10"
-                    aria-label={`Eliminar ${s.name}`}
+                    aria-label={`${tr('Eliminar', 'Delete')} ${s.name}`}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -688,38 +723,38 @@ const PricesSection: React.FC<SettingsViewProps> = ({
                 locationHint: location.trim() || undefined,
                 isCustom: true,
               });
-              onToast(`${name.trim()} agregado`, 'success');
+              onToast(`${name.trim()} ${tr('agregado', 'added')}`, 'success');
               setName('');
               setLocation('');
             }}
           >
             <p className="text-sm font-bold flex items-center gap-2">
-              <Store className="w-4 h-4 text-avocado-600" /> Agregar comercio
+              <Store className="w-4 h-4 text-avocado-600" /> {tr('Agregar comercio', 'Add store')}
             </p>
             <div className="grid sm:grid-cols-2 gap-3">
-              <Field label="Nombre" error={exists ? 'Ya existe un comercio con ese nombre.' : undefined}>
+              <Field label={tr('Nombre', 'Name')} error={exists ? tr('Ya existe un comercio con ese nombre.', 'A store with that name already exists.') : undefined}>
                 {(id) => (
-                  <TextInput id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Pulpería La Amistad" autoComplete="off" />
+                  <TextInput id={id} value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Ej. Pulpería La Amistad', 'E.g. Corner store')} autoComplete="off" />
                 )}
               </Field>
-              <Field label="Tipo">
+              <Field label={tr('Tipo', 'Type')}>
                 {(id) => (
                   <SelectInput id={id} value={type} onChange={(e) => setType(e.target.value as SupermarketType)}>
                     {STORE_TYPES.map((t) => (
                       <option key={t} value={t}>
-                        {t}
+                        {translateStoreType(t)}
                       </option>
                     ))}
                   </SelectInput>
                 )}
               </Field>
-              <Field label="Zona (opcional)" className="sm:col-span-2">
-                {(id) => <TextInput id={id} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Ej. Curridabat" />}
+              <Field label={tr('Zona (opcional)', 'Area (optional)')} className="sm:col-span-2">
+                {(id) => <TextInput id={id} value={location} onChange={(e) => setLocation(e.target.value)} placeholder={tr('Ej. Curridabat', 'E.g. Downtown')} />}
               </Field>
             </div>
             <div className="flex justify-end">
               <Button type="submit" variant="soft" disabled={!name.trim() || exists}>
-                Agregar comercio
+                {tr('Agregar comercio', 'Add store')}
               </Button>
             </div>
           </form>
@@ -729,39 +764,32 @@ const PricesSection: React.FC<SettingsViewProps> = ({
   );
 };
 
-const DataSection: React.FC<SettingsViewProps> = ({ purchases, household, mode, onResetDemoData, onToast }) => {
-  const today = getTodayIso();
-  const [from, setFrom] = useState(() => `${today.slice(0, 4)}-01-01`);
-  const [to, setTo] = useState(today);
+const DataSection: React.FC<SettingsViewProps> = ({ purchases, household, mode, sb, onResetDemoData, onToast }) => {
   return (
     <>
       <Panel>
-        <FormSection title="Exportar compras" description="Descarga un CSV que abre en Excel o Google Sheets.">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Desde">{(id) => <TextInput id={id} type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />}</Field>
-            <Field label="Hasta">{(id) => <TextInput id={id} type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} />}</Field>
-          </div>
-          <Button
-            variant="soft"
-            onClick={() => {
-              const n = exportPurchasesToCsv(purchases, household.members, from, to);
-              onToast(n > 0 ? `Exportamos ${n} ${n === 1 ? 'compra' : 'compras'}` : 'No hay compras en ese rango', n > 0 ? 'success' : 'error');
-            }}
-          >
-            <Download className="w-4 h-4" /> Exportar CSV
-          </Button>
+        <FormSection title={tr('Exportar compras', 'Export purchases')} description={tr('Excel, PDF o CSV con los datos de cada factura.', 'Excel, PDF or CSV with each invoice’s data.')}>
+          <ExportPurchasesForm
+            purchases={purchases}
+            members={household.members}
+            householdName={household.name}
+            lang={household.language}
+            currency={household.currency}
+            sb={mode === 'cloud' ? sb : null}
+            onToast={onToast}
+          />
         </FormSection>
       </Panel>
       <Panel>
-        <FormSection title="Instalar en este dispositivo" description="Abre más rápido y funciona sin conexión.">
+        <FormSection title={tr('Instalar en este dispositivo', 'Install on this device')} description={tr('Abre más rápido y funciona sin conexión.', 'Opens faster and works offline.')}>
           <InstallAppSettings />
         </FormSection>
       </Panel>
       {mode === 'demo' && (
         <Panel>
-          <FormSection title="Modo prueba" description="Los datos de ejemplo solo viven en este navegador.">
+          <FormSection title={tr('Modo prueba', 'Demo mode')} description={tr('Los datos de ejemplo solo viven en este navegador.', 'Sample data only lives in this browser.')}>
             <Button variant="danger" onClick={onResetDemoData}>
-              <RefreshCw className="w-4 h-4" /> Restablecer datos de ejemplo
+              <RefreshCw className="w-4 h-4" /> {tr('Restablecer datos de ejemplo', 'Reset sample data')}
             </Button>
           </FormSection>
         </Panel>

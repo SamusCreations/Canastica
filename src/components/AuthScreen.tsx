@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { tr } from '../lib/i18n';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   ArrowLeft,
@@ -48,14 +49,14 @@ function takeOAuthErrorFromUrl(): string | null {
   window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
   // The allowlist trigger rejects the new account: Supabase reports it as a database error
   if (description.includes('database error saving new user') || description.includes('email_not_allowed')) {
-    return 'Tu cuenta de Google todavía no está autorizada para usar Canastica. Pídele acceso al administrador.';
+    return tr('Tu cuenta de Google todavía no está autorizada para usar Canastica. Pídele acceso al administrador.', 'Your Google account is not allowed to use Canastica yet. Ask the admin for access.');
   }
   if (description.includes('signups not allowed')) {
-    return 'Por ahora no se pueden crear cuentas nuevas.';
+    return tr('Por ahora no se pueden crear cuentas nuevas.', 'New accounts cannot be created right now.');
   }
   return code === 'access_denied'
-    ? 'Cancelaste el inicio de sesión con Google.'
-    : 'No se pudo iniciar sesión con Google. Inténtalo de nuevo o usa tu correo y contraseña.';
+    ? tr('Cancelaste el inicio de sesión con Google.', 'You cancelled the Google sign-in.')
+    : tr('No se pudo iniciar sesión con Google. Inténtalo de nuevo.', 'Google sign-in failed. Try again.');
 }
 
 const RESEND_COOLDOWN_SECONDS = 60;
@@ -68,10 +69,10 @@ interface AuthScreenProps {
   onStartDemo: () => void;
 }
 
-const FEATURES = [
-  { icon: Receipt, text: 'Escanea tus facturas con IA' },
-  { icon: ShoppingCart, text: 'Lista de compras compartida en tiempo real' },
-  { icon: Sparkles, text: 'Te avisa antes de que se acabe algo' },
+const features = () => [
+  { icon: Receipt, text: tr('Escanea tus facturas con IA', 'Scan your receipts with AI') },
+  { icon: ShoppingCart, text: tr('Lista de compras compartida en tiempo real', 'Shared shopping list in real time') },
+  { icon: Sparkles, text: tr('Te avisa antes de que se acabe algo', 'Warns you before things run out') },
 ];
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
@@ -132,7 +133,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setNotice(null);
     try {
       await sendConfirmationEmail();
-      setNotice('Te enviamos un nuevo correo de confirmación.');
+      setNotice(tr('Te enviamos un nuevo correo de confirmación.', 'We sent you a new confirmation email.'));
       setResendIn(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
       setError(describeSupabaseError(err));
@@ -181,7 +182,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     e.preventDefault();
     if (!sb) return;
     if (needsConfirm && password !== confirmPassword) {
-      setError('Las contraseñas no coinciden.');
+      setError(tr('Las contraseñas no coinciden.', 'Passwords do not match.'));
       return;
     }
     setBusy(true);
@@ -232,7 +233,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           redirectTo: window.location.origin + window.location.pathname,
         });
         if (err) throw err;
-        setNotice('Si el correo existe, te llegará un enlace para crear una nueva contraseña.');
+        setNotice(tr('Si el correo existe, te llegará un enlace para crear una nueva contraseña.', 'If the email exists, you will get a link to set a new password.'));
       } else if (mode === 'new_password') {
         const { error: err } = await sb.auth.updateUser({ password });
         if (err) throw err;
@@ -247,25 +248,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const title =
     mode === 'signin'
-      ? 'Inicia sesión'
+      ? tr('Inicia sesión', 'Sign in')
       : mode === 'signup'
-      ? 'Crea tu cuenta'
+      ? tr('Crea tu cuenta', 'Create your account')
       : mode === 'verify'
-      ? 'Confirma tu correo'
+      ? tr('Confirma tu correo', 'Confirm your email')
       : mode === 'reset'
-      ? 'Recupera tu contraseña'
-      : 'Nueva contraseña';
+      ? tr('Recupera tu contraseña', 'Recover your password')
+      : tr('Nueva contraseña', 'New password');
 
   const submitLabel =
     mode === 'signin'
-      ? 'Entrar'
+      ? tr('Entrar', 'Sign in')
       : mode === 'signup'
-      ? 'Crear cuenta'
+      ? tr('Crear cuenta', 'Create account')
       : mode === 'verify'
-      ? 'Verificar'
+      ? tr('Verificar', 'Verify')
       : mode === 'reset'
-      ? 'Enviar enlace'
-      : 'Guardar contraseña';
+      ? tr('Enviar enlace', 'Send link')
+      : tr('Guardar contraseña', 'Save password');
 
   // A password-recovery link still opens the "new password" form even with e-mail sign-in hidden
   const showEmailForm = EMAIL_AUTH_ENABLED || mode === 'new_password';
@@ -278,7 +279,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       className="w-full min-h-[48px] rounded-xl bg-white text-slate-800 border border-slate-300 dark:border-white/20 text-sm font-semibold flex items-center justify-center gap-2.5 shadow-sm hover:bg-slate-50 disabled:opacity-60"
     >
       {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <GoogleLogo className="w-5 h-5" />}
-      Continuar con Google
+      {tr('Continuar con Google', 'Continue with Google')}
     </button>
   );
 
@@ -293,16 +294,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <BrandMark className="w-10 h-10 rounded-xl" />
           <div>
             <p className="text-lg font-extrabold tracking-tight leading-none">Canastica</p>
-            <p className="text-xs text-avocado-50">Las compras del hogar, en orden</p>
+            <p className="text-xs text-avocado-50">{tr('Las compras del hogar, en orden', 'Household shopping, in order')}</p>
           </div>
         </div>
 
         <div className="relative mt-6 lg:mt-0 space-y-4">
           <h1 className="text-2xl lg:text-4xl font-extrabold leading-tight tracking-tight">
-            Gasta menos y nunca te quedes sin lo básico.
+            {tr('Gasta menos y nunca te quedes sin lo básico.', 'Spend less and never run out of the basics.')}
           </h1>
           <ul className="hidden sm:block space-y-2.5">
-            {FEATURES.map((f) => (
+            {features().map((f) => (
               <li key={f.text} className="flex items-center gap-2.5 text-sm text-avocado-50">
                 <span className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
                   <f.icon className="w-4 h-4" />
@@ -314,7 +315,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
 
         <p className="relative hidden lg:block text-xs text-avocado-200">
-          Tus datos se guardan de forma segura y privada.
+          {tr('Tus datos se guardan de forma segura y privada.', 'Your data is stored safely and privately.')}
         </p>
       </div>
 
@@ -335,8 +336,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <h2 className="text-xl font-extrabold tracking-tight">{title}</h2>
             {pendingInviteCode && mode !== 'new_password' && (
               <p className="text-sm text-avocado-700 dark:text-avocado-300 bg-avocado-500/10 rounded-lg px-3 py-2">
-                Te invitaron a un hogar (código <strong>{pendingInviteCode}</strong>). Entra o crea
-                tu cuenta para unirte.
+                {tr('Te invitaron a un hogar (código', 'You were invited to a household (code')} <strong>{pendingInviteCode}</strong>).{' '}
+                {tr('Entra para unirte.', 'Sign in to join.')}
               </p>
             )}
           </div>
@@ -344,14 +345,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {!sb ? (
             <div className="space-y-3">
               <div className="p-3 rounded-xl bg-amber-500/10 text-sm text-amber-800 dark:text-amber-200">
-                El servicio no está disponible en este momento. Inténtalo más tarde.
+                {tr('El servicio no está disponible en este momento. Inténtalo más tarde.', 'The service is not available right now. Try later.')}
               </div>
             </div>
           ) : !showEmailForm ? (
             <div className="space-y-3">
               {googleButton}
               <p className="text-xs text-center text-[var(--text-muted)]">
-                Durante la etapa de prueba solo se puede entrar con una cuenta de Google autorizada.
+                {tr('Durante la etapa de prueba solo se puede entrar con una cuenta de Google autorizada.', 'During the trial only approved Google accounts can sign in.')}
               </p>
               {error && (
                 <div className="p-3 rounded-xl bg-rose-500/10 text-sm text-rose-700 dark:text-rose-300">{error}</div>
@@ -363,7 +364,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <>
                   {googleButton}
                   <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
-                    <span className="flex-1 h-px bg-[var(--glass-border)]" />o con tu correo
+                    <span className="flex-1 h-px bg-[var(--glass-border)]" />{tr('o con tu correo', 'or with your email')}
                     <span className="flex-1 h-px bg-[var(--glass-border)]" />
                   </div>
                 </>
@@ -381,7 +382,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Ej. Ana Solís"
+                      placeholder={tr('Ej. Ana Solís', 'E.g. Ana Smith')}
                       className="liquid-input w-full min-h-[48px] pl-10 pr-3 rounded-xl text-base"
                     />
                   </div>
@@ -392,15 +393,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <div className="flex items-start gap-3 p-3 rounded-xl bg-avocado-500/10 text-sm text-[var(--text-secondary)]">
                   <MailCheck className="w-5 h-5 shrink-0 text-avocado-600 dark:text-avocado-400" />
                   <p>
-                    Te enviamos un correo a <strong className="break-all">{email.trim()}</strong>.
-                    Toca el botón del correo o escribe aquí el código.
+                    {tr('Te enviamos un correo a', 'We sent an email to')} <strong className="break-all">{email.trim()}</strong>.
+                    {tr('Toca el botón del correo o escribe aquí el código.', 'Tap the button in the email or type the code here.')}
                   </p>
                 </div>
               )}
 
               {mode !== 'new_password' && mode !== 'verify' && (
                 <label className="block space-y-1.5">
-                  <span className="text-sm font-semibold text-[var(--text-secondary)]">Correo</span>
+                  <span className="text-sm font-semibold text-[var(--text-secondary)]">{tr('Correo', 'Email')}</span>
                   <div className="relative">
                     <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
                     <input
@@ -411,7 +412,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="tu@correo.com"
+                      placeholder={tr('tu@correo.com', 'you@email.com')}
                       className="liquid-input w-full min-h-[48px] pl-10 pr-3 rounded-xl text-base"
                     />
                   </div>
@@ -462,13 +463,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       minLength={6}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={mode === 'signin' ? '••••••••' : 'Mínimo 6 caracteres'}
+                      placeholder={mode === 'signin' ? '••••••••' : tr('Mínimo 6 caracteres', 'At least 6 characters')}
                       className="liquid-input w-full min-h-[48px] pl-10 pr-12 rounded-xl text-base"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      aria-label={showPassword ? tr('Ocultar contraseña', 'Hide password') : tr('Mostrar contraseña', 'Show password')}
                       className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-[var(--text-muted)]"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -490,14 +491,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       required
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Repite tu contraseña"
+                      placeholder={tr('Repite tu contraseña', 'Repeat your password')}
                       aria-invalid={passwordsMismatch}
                       className="liquid-input w-full min-h-[48px] pl-10 pr-12 rounded-xl text-base"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      aria-label={showPassword ? tr('Ocultar contraseña', 'Hide password') : tr('Mostrar contraseña', 'Show password')}
                       className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-[var(--text-muted)]"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -548,7 +549,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     className="w-full liquid-glass-subtle liquid-glass-interactive min-h-[44px] rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     <Mail className="w-4 h-4" />
-                    {resendIn > 0 ? `Reenviar en ${resendIn} s` : 'Reenviar correo'}
+                    {resendIn > 0 ? tr(`Reenviar en ${resendIn} s`, `Resend in ${resendIn} s`) : tr('Reenviar correo', 'Resend email')}
                   </button>
                   <button
                     type="button"
@@ -565,13 +566,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           {sb && mode === 'signin' && EMAIL_AUTH_ENABLED && (
             <p className="text-sm text-center text-[var(--text-muted)]">
-              ¿No tienes cuenta?{' '}
+              {tr('¿No tienes cuenta?', 'No account?')}{' '}
               <button
                 type="button"
                 onClick={() => switchMode('signup')}
                 className="font-bold text-avocado-600 dark:text-avocado-400 min-h-[40px]"
               >
-                Regístrate
+                {tr('Regístrate', 'Sign up')}
               </button>
             </p>
           )}
@@ -584,10 +585,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 className="w-full liquid-glass-subtle liquid-glass-interactive min-h-[44px] rounded-xl text-sm font-semibold flex items-center justify-center gap-2"
               >
                 <PlayCircle className="w-4 h-4 text-avocado-600 dark:text-avocado-400" />
-                Probar con datos de ejemplo
+                {tr('Probar con datos de ejemplo', 'Try with sample data')}
               </button>
               <p className="text-[11px] text-center text-[var(--text-muted)]">
-                El modo de prueba guarda todo solo en este navegador.
+                {tr('El modo de prueba guarda todo solo en este navegador.', 'Demo mode keeps everything in this browser only.')}
               </p>
             </div>
           )}

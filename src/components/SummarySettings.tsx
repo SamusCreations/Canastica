@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { tr } from '../lib/i18n';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Loader2, Mail, Newspaper } from 'lucide-react';
 import { Button, Field, Segmented, SwitchRow } from './ui/Form';
@@ -12,10 +13,10 @@ interface SummarySettingsProps {
   onToast: (text: string, kind?: 'error' | 'success') => void;
 }
 
-const OPTIONS: { value: Frequency; label: string }[] = [
-  { value: 'weekly', label: 'Semanal' },
-  { value: 'monthly', label: 'Mensual' },
-  { value: 'none', label: 'Ninguno' },
+const options = (): { value: Frequency; label: string }[] => [
+  { value: 'weekly', label: tr('Semanal', 'Weekly') },
+  { value: 'monthly', label: tr('Mensual', 'Monthly') },
+  { value: 'none', label: tr('Ninguno', 'None') },
 ];
 
 /** Weekly / monthly summary: how often and whether it also comes by email (push uses the notification switches). */
@@ -47,7 +48,7 @@ export const SummarySettings: React.FC<SummarySettingsProps> = ({ sb, userId, ho
   const save = (patch: { summary_frequency?: Frequency; summary_email?: boolean }) => {
     sb.from('notification_preferences')
       .upsert({ user_id: userId, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
-      .then(({ error }) => error && onToast('No se guardó la preferencia del resumen.'));
+      .then(({ error }) => error && onToast(tr('No se guardó la preferencia del resumen.', 'The summary preference was not saved.')));
   };
 
   const sendTest = async () => {
@@ -60,7 +61,7 @@ export const SummarySettings: React.FC<SummarySettingsProps> = ({ sb, userId, ho
       const sent = Number(data?.emails ?? 0) + Number(data?.pushes ?? 0);
       onToast(sent > 0 ? 'Te enviamos un resumen de prueba' : 'No se pudo enviar: revisa correo y notificaciones', sent > 0 ? 'success' : 'error');
     } catch {
-      onToast('No se pudo generar el resumen.');
+      onToast(tr('No se pudo generar el resumen.', 'The summary could not be created.'));
     } finally {
       setSending(false);
     }
@@ -68,17 +69,17 @@ export const SummarySettings: React.FC<SummarySettingsProps> = ({ sb, userId, ho
 
   return (
     <div className="space-y-4">
-      <Field label="¿Cada cuánto quieres el resumen del hogar?">
+      <Field label={tr('¿Cada cuánto quieres el resumen?', 'How often do you want the summary?')}>
         {() => (
           <Segmented
-            aria-label="Frecuencia del resumen"
+            aria-label={tr('Frecuencia del resumen', 'Summary frequency')}
             value={frequency}
             disabled={!loaded}
             onChange={(v) => {
               setFrequency(v);
               save({ summary_frequency: v });
             }}
-            options={OPTIONS}
+            options={options()}
           />
         )}
       </Field>
@@ -87,10 +88,10 @@ export const SummarySettings: React.FC<SummarySettingsProps> = ({ sb, userId, ho
           <SwitchRow
             label={
               <span className="inline-flex items-center gap-2">
-                <Mail className="w-4 h-4 text-[var(--text-muted)]" /> También por correo
+                <Mail className="w-4 h-4 text-[var(--text-muted)]" /> {tr('También por correo', 'Also by email')}
               </span>
             }
-            description="Por notificación llega si las tienes activadas en este dispositivo."
+            description={tr('Por notificación llega si las tienes activadas en este dispositivo.', 'As a notification if they are on for this device.')}
             checked={byEmail}
             onChange={(v) => {
               setByEmail(v);
@@ -98,8 +99,7 @@ export const SummarySettings: React.FC<SummarySettingsProps> = ({ sb, userId, ho
             }}
           />
           <Button variant="soft" size="sm" onClick={() => void sendTest()} disabled={sending}>
-            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Newspaper className="w-4 h-4" />} Enviarme un
-            resumen de prueba
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Newspaper className="w-4 h-4" />} {tr('Enviarme un resumen de prueba', 'Send me a test summary')}
           </Button>
         </>
       )}

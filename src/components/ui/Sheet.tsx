@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef } from 'react';
+import { tr } from '../../lib/i18n';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
@@ -110,7 +111,7 @@ export const Sheet: React.FC<SheetProps> = ({
             type="button"
             onClick={onClose}
             className="w-10 h-10 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] hover:text-[var(--text-primary)] shrink-0"
-            aria-label="Cerrar"
+            aria-label={tr('Cerrar', 'Close')}
           >
             <X className="w-5 h-5" />
           </button>

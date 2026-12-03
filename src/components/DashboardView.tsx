@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { tr } from '../lib/i18n';
 import { receiptFileKind } from '../utils/receiptFile';
 import {
   AlertCircle,
@@ -113,10 +114,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const categoryRows = household.categories
     .map((cat) => {
       const spent = categoryTotals.get(cat.name) || 0;
-      const pct = Math.min(
-        100,
-        Math.round((spent / Math.max(1, cat.monthlyAllocation)) * 100)
-      );
+      // Categories without a budget (e.g. hardware) just show what was spent, relative to the top one
+      const pct =
+        cat.monthlyAllocation > 0
+          ? Math.min(100, Math.round((spent / cat.monthlyAllocation) * 100))
+          : Math.min(100, Math.round((spent / Math.max(1, ...[...categoryTotals.values()])) * 100));
       return {
         ...cat,
         spent,
@@ -161,7 +163,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           : `in ${days} days`;
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 lg:gap-6">
+    <div className="stagger grid grid-cols-1 xl:grid-cols-3 gap-4 lg:gap-6">
       {/* Budget hero */}
       <section className="xl:col-span-2 relative overflow-hidden rounded-3xl bg-avocado-600 dark:bg-avocado-700 text-white p-5 sm:p-7">
         <div
@@ -169,7 +171,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           aria-hidden="true"
         />
         <p className="text-sm text-avocado-100 font-medium">
-          {lang === 'es' ? 'Gastado en' : 'Spent in'} {monthName(monthPrefix, lang).toLowerCase()}
+          {lang === 'es' ? 'Gastado en' : 'Spent in'} {lang === 'es' ? monthName(monthPrefix, lang).toLowerCase() : monthName(monthPrefix, lang)}
         </p>
         <p className="text-4xl sm:text-5xl font-bold tracking-tight mt-1 tabular-nums">{formatCurrency(currentMonthSpent, cur)}</p>
         <p className="text-sm text-avocado-100 mt-1">
@@ -221,7 +223,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             onClick={() =>
               onOpenAssistantWithPrompt(
-                `¿Cuánto hemos gastado en ${monthName(monthPrefix, 'es').toLowerCase()} por categoría y dónde podemos ahorrar?`
+                lang === 'en' ? 'How much did we spend on meat?' : '¿Cuánto gastamos en carne?'
               )
             }
             className="text-sm font-semibold text-avocado-700 dark:text-avocado-300 flex items-center gap-1 min-h-9"
@@ -259,7 +261,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex items-center justify-between">
           <h3 className="font-bold">{lang === 'es' ? 'Compras recientes' : 'Recent purchases'}</h3>
           <button
-            onClick={() => onNavigateTab('analytics')}
+            onClick={() => onNavigateTab('purchases')}
             className="text-sm font-semibold text-avocado-700 dark:text-avocado-300 min-h-9"
           >
             {lang === 'es' ? 'Ver todo' : 'See all'}
@@ -274,7 +276,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="font-semibold">{lang === 'es' ? 'Escanea tu primera factura' : 'Scan your first receipt'}</span>
             <span className="text-sm text-[var(--text-muted)] max-w-xs">
               {lang === 'es'
-                ? 'Con cada compra la app aprende cuánto consumen en casa y te avisa antes de que algo se acabe.'
+                ? 'Aprende lo que consumen y avisa antes de que se acabe.'
                 : 'Each purchase teaches the app how fast your home uses things.'}
             </span>
           </button>
@@ -349,13 +351,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onClick={() => onRestockFeedback(pred.canonicalName, 'ran_out')}
                       className="h-8 px-3 rounded-lg text-xs font-semibold bg-coral-500/10 text-coral-500 hover:bg-coral-500/15"
                     >
-                      Se acabó
+                      {tr('Se acabó', 'Ran out')}
                     </button>
                     <button
                       onClick={() => onRestockFeedback(pred.canonicalName, 'still_have_some')}
                       className="h-8 px-3 rounded-lg text-xs font-semibold bg-avocado-50 text-avocado-700 hover:bg-avocado-100 dark:bg-avocado-500/10 dark:text-avocado-300"
                     >
-                      Aún queda
+                      {tr('Aún queda', 'Still have some')}
                     </button>
                     <span className="ml-auto text-[11px] text-[var(--text-muted)] self-center hidden sm:inline">
                       {translateConfidence(pred.confidenceLevel, lang)}
@@ -380,8 +382,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </div>
         <ul className="mt-3 grid sm:grid-cols-2 gap-x-8 gap-y-3">
-          {categoryRows.slice(0, 8).map((cat) => {
-            const isOver = cat.spent > cat.monthlyAllocation;
+          {categoryRows.filter((cat) => cat.monthlyAllocation > 0 || cat.spent > 0).slice(0, 8).map((cat) => {
+            const isOver = cat.monthlyAllocation > 0 && cat.spent > cat.monthlyAllocation;
             return (
               <li key={cat.name}>
                 <div className="flex items-center justify-between gap-2 text-sm">
@@ -395,13 +397,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     )}
                   </span>
                   <span className="text-xs text-[var(--text-muted)] tabular-nums shrink-0">
-                    <strong className="text-[var(--text-primary)] font-semibold">{formatCurrency(cat.spent, cur, true)}</strong> /{' '}
-                    {formatCurrency(cat.monthlyAllocation, cur, true)}
+                    <strong className="text-[var(--text-primary)] font-semibold">{formatCurrency(cat.spent, cur, true)}</strong>
+                    {cat.monthlyAllocation > 0 && <> / {formatCurrency(cat.monthlyAllocation, cur, true)}</>}
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-[var(--glass-bg-subtle)] mt-1.5 overflow-hidden">
                   <div
-                    className="h-full rounded-full transition-all duration-700"
+                    className="h-full rounded-full transition-all duration-700 animate-grow-x"
                     style={{ width: `${Math.max(3, cat.pct)}%`, backgroundColor: isOver ? '#e96f4e' : cat.color }}
                   />
                 </div>
