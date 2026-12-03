@@ -14,21 +14,29 @@ interface FileThumbProps {
   size?: 'lg' | 'sm';
 }
 
-async function renderPdfFirstPage(url: string, canvas: HTMLCanvasElement, width: number): Promise<void> {
+/** First page of a PDF as an image (data URL), drawn on its own canvas so two renders never collide. */
+async function renderPdfFirstPage(url: string, width: number): Promise<string> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const worker = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-  const data = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`http-${res.status}`);
+  const data = new Uint8Array(await res.arrayBuffer());
   const task = pdfjs.getDocument({ data });
-  const doc = await task.promise;
-  const page = await doc.getPage(1);
-  const base = page.getViewport({ scale: 1 });
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const viewport = page.getViewport({ scale: (width / base.width) * dpr });
-  canvas.width = Math.floor(viewport.width);
-  canvas.height = Math.floor(viewport.height);
-  await page.render({ canvas, viewport }).promise;
-  void task.destroy();
+  try {
+    const doc = await task.promise;
+    const page = await doc.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const viewport = page.getViewport({ scale: (width / base.width) * dpr });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } finally {
+    void task.destroy();
+  }
 }
 
 /** Preview tile of a receipt file (first PDF page, photo or e-invoice summary). Tap to open it full size. */
@@ -37,7 +45,7 @@ export const FileThumb: React.FC<FileThumbProps> = ({ source, name, mime, onOpen
   const [url, setUrl] = useState<string | null>(typeof source === 'string' ? source : null);
   const [failed, setFailed] = useState(false);
   const [xmlInfo, setXmlInfo] = useState<{ issuer: string; total: string } | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [pdfImage, setPdfImage] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
 
   // Resolve the link once per file (the parent may pass a new function on every render)
@@ -59,19 +67,29 @@ export const FileThumb: React.FC<FileThumbProps> = ({ source, name, mime, onOpen
 
   useEffect(() => {
     if (!url) return;
-    if (kind === 'pdf' && canvasRef.current) {
-      const width = Math.min(520, boxRef.current?.clientWidth ?? 260);
-      renderPdfFirstPage(url, canvasRef.current, width).catch(() => setFailed(true));
+    let active = true;
+    if (kind === 'pdf') {
+      // Hidden or not yet laid out boxes measure 0: use a sensible width instead
+      const measured = boxRef.current?.clientWidth ?? 0;
+      const width = Math.min(560, measured >= 120 ? measured : 420);
+      // One retry: the first load sometimes fails while the signed link or the worker warm up
+      renderPdfFirstPage(url, width)
+        .catch(() => new Promise<string>((r) => setTimeout(r, 800)).then(() => renderPdfFirstPage(url, width)))
+        .then((img) => active && setPdfImage(img))
+        .catch(() => active && setFailed(true));
     }
     if (kind === 'xml') {
       fetch(url)
         .then((r) => r.text())
         .then((xml) => {
           const h = parseInvoiceHeader(xml);
-          if (h) setXmlInfo({ issuer: h.issuerTradeName || h.issuerName, total: `${h.currency} ${h.total.toLocaleString()}` });
+          if (active && h) setXmlInfo({ issuer: h.issuerTradeName || h.issuerName, total: `${h.currency} ${h.total.toLocaleString()}` });
         })
         .catch(() => undefined);
     }
+    return () => {
+      active = false;
+    };
   }, [url, kind]);
 
   const big = size === 'lg';
@@ -88,7 +106,7 @@ export const FileThumb: React.FC<FileThumbProps> = ({ source, name, mime, onOpen
       title={tr('Toca para ampliar', 'Tap to expand')}
     >
       <div ref={boxRef} className={frame}>
-        {!url && !failed && (
+        {(!url || (kind === 'pdf' && !pdfImage)) && !failed && (
           <div className="absolute inset-0 flex items-center justify-center">
             <Loader2 className="w-5 h-5 animate-spin text-[var(--text-muted)]" />
           </div>
@@ -96,8 +114,8 @@ export const FileThumb: React.FC<FileThumbProps> = ({ source, name, mime, onOpen
         {url && kind === 'image' && (
           <img src={url} alt={name} className={`w-full object-contain ${big ? 'max-h-[60vh]' : 'h-full'}`} />
         )}
-        {url && kind === 'pdf' && !failed && (
-          <canvas ref={canvasRef} className={`w-full ${big ? '' : 'h-full object-cover object-top'}`} style={big ? undefined : { objectFit: 'cover' }} />
+        {pdfImage && !failed && (
+          <img src={pdfImage} alt={name} className={`w-full ${big ? '' : 'h-full object-cover object-top'}`} />
         )}
         {((url && kind === 'xml') || failed || (url && kind !== 'image' && kind !== 'pdf' && kind !== 'xml')) && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 p-3 text-center text-avocado-700 dark:text-avocado-300">
