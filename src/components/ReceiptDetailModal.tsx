@@ -86,6 +86,8 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   };
 
   const hasFiles = Boolean(purchase.receiptImageUrl) || files.length > 0;
+  // Sample receipts (drawn SVGs) are not real files, so there is nothing to zip
+  const canZip = files.length > 0 || Boolean(purchase.receiptImageUrl && !purchase.receiptImageUrl.startsWith('data:image/svg'));
   const photo = (
     <div className="rounded-2xl bg-[var(--glass-bg-subtle)] border border-[var(--glass-border)] p-2 space-y-2">
       {pdfFile ? (
@@ -118,7 +120,7 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
           ))}
         </div>
       )}
-      {hasFiles && (
+      {canZip && (
         <Button variant="secondary" block size="sm" onClick={() => void downloadAll()} disabled={zipping}>
           {zipping ? <Loader2 className="w-4 h-4 animate-spin" /> : <FolderDown className="w-4 h-4" />}
           {tr('Descargar todo (.zip)', 'Download all (.zip)')}
