@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { tr } from '../lib/i18n';
 import { Select } from './ui/Select';
-import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import { DndContext, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import {
   Check,
   CheckCircle2,
@@ -249,8 +249,9 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   // Mouse drags after a small move; touch after a short press, so scrolling still works
   const dndSensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } })
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // Phones: press the ⠿ handle for a moment; the handle blocks scrolling so the drag is not cancelled
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 12 } })
   );
 
   const handleStoreChange = (item: ShoppingListItem, value: string) => {
@@ -324,12 +325,12 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
               placeholder={tr('Agregar: 2 L de leche, pan y detergente', 'Add: 2 L milk, bread and detergent')}
               enterKeyHint="send"
               autoComplete="off"
-              className="pl-11 pr-24"
+              className="pl-11 pr-24 !min-h-11"
             />
             <button
               type="button"
               onClick={() => void handlePaste()}
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-9 px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 text-avocado-700 dark:text-avocado-300 hover:bg-[var(--glass-bg-hover)]"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-8 px-2 rounded-lg text-xs font-bold flex items-center gap-1 text-avocado-700 dark:text-avocado-300 hover:bg-[var(--glass-bg-hover)]"
               aria-label={tr('Pegar del portapapeles', 'Paste from clipboard')}
             >
               <ClipboardPaste className="w-4 h-4" /> {tr('Pegar', 'Paste')}
@@ -338,7 +339,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           <div className="flex gap-2 w-full sm:w-auto">
             <Button
               type="button"
-              size="lg"
+              size="md"
               variant="secondary"
               disabled={isParsing || !nlInput.trim()}
               onClick={handleAddWithoutAi}
@@ -346,7 +347,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
             >
               <Plus className="w-4 h-4" /> {tr('Sin IA', 'No AI')}
             </Button>
-            <Button type="submit" size="lg" disabled={isParsing || !nlInput.trim()} className="flex-1 sm:flex-none shrink-0 px-4">
+            <Button type="submit" size="md" disabled={isParsing || !nlInput.trim()} className="flex-1 sm:flex-none shrink-0 px-4">
               {isParsing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Wand2 className="w-4 h-4" />}
               {isParsing ? tr('Leyendo…', 'Reading…') : tr('Con IA', 'With AI')}
             </Button>
@@ -737,7 +738,7 @@ const DraggableItem: React.FC<{ id: string; label: string; className: string; ch
         {...listeners}
         {...attributes}
         aria-label={label}
-        className="touch-none cursor-grab active:cursor-grabbing -ml-1 p-1 rounded text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] shrink-0"
+        className="touch-none select-none cursor-grab active:cursor-grabbing -ml-1 p-2 sm:p-1 rounded text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)] shrink-0"
       >
         <GripVertical className="w-4 h-4" />
       </button>
