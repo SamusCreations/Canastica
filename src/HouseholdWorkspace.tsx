@@ -26,6 +26,7 @@ import {
 import { SettingsView, SettingsSectionId } from './components/SettingsView';
 import { Sheet } from './components/ui/Sheet';
 import { FileViewerRoot } from './components/FileViewer';
+import { AiQueueSheet } from './components/AiQueueSheet';
 import { openFileViewer } from './lib/fileViewer';
 import { openReportProblem } from './lib/reportProblem';
 import { primeAppLanguage, setAppLanguage, tr } from './lib/i18n';
@@ -409,6 +410,7 @@ export function HouseholdWorkspace({
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [analyticsSubTab, setAnalyticsSubTab] = useState<'overview' | 'purchases'>('overview');
   const [isSupermarketMode, setIsSupermarketMode] = useState(false);
   const [isShareListOpen, setIsShareListOpen] = useState(false);
@@ -1252,10 +1254,10 @@ export function HouseholdWorkspace({
     return () => window.clearTimeout(timer);
   }, [queuedPending, processAiQueue]);
 
-  const openQueuedReview = () => {
-    const next = queuedReady[0];
-    if (next?.kind !== 'receipt' || !next.result) return;
-    setQueuedReview({ id: next.id, dataUrl: next.dataUrl, result: next.result });
+  const openQueuedReview = (entry = queuedReady[0]) => {
+    if (entry?.kind !== 'receipt' || !entry.result) return;
+    setIsQueueOpen(false);
+    setQueuedReview({ id: entry.id, dataUrl: entry.dataUrl, result: entry.result });
   };
 
   const loadActivity = useMemo(
@@ -1760,9 +1762,15 @@ export function HouseholdWorkspace({
                   )}
                 </span>
                 <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setIsQueueOpen(true)}
+                    className="px-3 py-1 rounded-lg text-xs font-bold liquid-glass-subtle liquid-glass-interactive"
+                  >
+                    {tr('Ver cola', 'View queue')}
+                  </button>
                   {queuedReady.length > 0 && (
                     <button
-                      onClick={openQueuedReview}
+                      onClick={() => openQueuedReview()}
                       className="liquid-lens-btn px-3 py-1 rounded-lg text-xs font-bold"
                     >
                       {tr('Revisar', 'Review')}
@@ -2243,6 +2251,10 @@ export function HouseholdWorkspace({
         />
       )}
 
+
+      {isQueueOpen && (
+        <AiQueueSheet entries={myQueue} onReview={(e) => openQueuedReview(e)} onClose={() => setIsQueueOpen(false)} />
+      )}
 
       <FileViewerRoot />
     </div>
