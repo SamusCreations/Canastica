@@ -2190,7 +2190,7 @@ export function HouseholdWorkspace({
         }}
         onDelete={handleDeletePurchase}
         invoiceFiles={inspectedInbound ? inboundFiles(inspectedInbound) : undefined}
-        onOpenInvoiceFile={(f, d) => void handleOpenInboundFile(f, d)}
+        getInvoiceFileUrl={(f) => (sb ? inboundFileUrl(sb, f.path) : Promise.resolve(null))}
       />
 
       <AIAssistantDrawer
