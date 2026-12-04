@@ -533,7 +533,7 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
         }}
       >
       {pendingItems.length > 0 && (
-        <p className="text-xs lg:text-sm text-[var(--text-muted)] -mb-1">
+        <p className="px-1 pt-1 text-xs lg:text-sm text-[var(--text-muted)]">
           {tr('Arrastra un producto desde ⠿ para cambiarlo de tienda.', 'Drag an item by ⠿ to move it to another store.')}
         </p>
       )}
