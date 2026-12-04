@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { getAppLanguage, tr } from '../lib/i18n';
 import { receiptFileKind } from '../utils/receiptFile';
 import { openFileViewer } from '../lib/fileViewer';
-import { ChevronDown, FileText, Pencil, Store, Trash2 } from 'lucide-react';
+import { Download, FileCode2, FileText, Loader2, Pencil, Store, Trash2 } from 'lucide-react';
 import { CurrencyCode, HouseholdMember, Purchase, purchaseTypeLabel } from '../types/grocery';
 import { formatCurrency } from '../utils/formatters';
 import { InboundFile } from '../services/inboundInvoicesService';
-import { InvoiceFilesList } from './InvoiceFilesList';
+import { FileThumb } from './FileThumb';
 import { Sheet } from './ui/Sheet';
 import { Button } from './ui/Form';
 
@@ -19,7 +19,8 @@ interface ReceiptDetailModalProps {
   onDelete?: (purchase: Purchase) => void;
   /** Original files of the email invoice the purchase was imported from */
   invoiceFiles?: InboundFile[];
-  onOpenInvoiceFile?: (file: InboundFile, download: boolean) => void;
+  /** Signed link to one of the email invoice files */
+  getInvoiceFileUrl?: (file: InboundFile) => Promise<string | null>;
 }
 
 /** Read-only purchase detail with edit / delete. One scroll area; photo collapses on phones. */
@@ -31,9 +32,10 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   onEdit,
   onDelete,
   invoiceFiles,
-  onOpenInvoiceFile,
+  getInvoiceFileUrl,
 }) => {
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [zipping, setZipping] = useState(false);
   if (!purchase) return null;
   const confirmingDelete = confirmingDeleteId === purchase.id;
 
@@ -45,37 +47,95 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   const kind = purchase.receiptImageUrl ? receiptFileKind(purchase.receiptImageUrl) : null;
   const receiptName = `${tr('Factura', 'Receipt')} ${purchase.supermarket} ${purchase.purchaseDate}.${kind === 'xml' ? 'xml' : kind === 'pdf' ? 'pdf' : 'jpg'}`;
 
+  const fileUrl = (f: InboundFile) => () => (getInvoiceFileUrl ? getInvoiceFileUrl(f) : Promise.resolve(null));
+  const files = invoiceFiles ?? [];
+  // The PDF of an emailed invoice is the most readable preview; otherwise the stored photo/PDF/XML
+  const pdfFile = files.find((f) => f.part === 'pdf');
+  const extraFiles = files.filter((f) => f !== pdfFile);
+
+  const downloadAll = async () => {
+    setZipping(true);
+    try {
+      const entries: { name: string; get: () => Promise<string | null> }[] = [];
+      for (const f of files) entries.push({ name: f.name, get: fileUrl(f) });
+      const { zipSync } = await import('fflate');
+      const out: Record<string, Uint8Array> = {};
+      for (const e of entries) {
+        const url = await e.get();
+        if (!url) continue;
+        const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+        let name = e.name;
+        for (let n = 2; out[name]; n++) name = e.name.replace(/(\.[^.]+)?$/, `-${n}$1`);
+        out[name] = bytes;
+      }
+      const blob = new Blob([zipSync(out, { level: 6 })], { type: 'application/zip' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${receiptName.replace(/\.[^.]+$/, '')}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } finally {
+      setZipping(false);
+    }
+  };
+
+  const hasFiles = Boolean(purchase.receiptImageUrl) || files.length > 0;
+  // Only emailed invoices (several files) get the zip; a single photo or PDF is downloaded from the viewer
+  const canZip = files.length > 0;
+  const openFile = (f: InboundFile) => {
+    const mime = f.part === 'pdf' ? 'application/pdf' : 'application/xml';
+    void fileUrl(f)().then((url) => url && openFileViewer({ url, name: f.name, mime }));
+  };
+  const mainName = pdfFile ? pdfFile.name : receiptName;
+
+  // Like a document card: big preview, its file name, the other files as a list; "download all" below the card
   const photo = (
-    <div className="rounded-2xl bg-[var(--glass-bg-subtle)] border border-[var(--glass-border)] p-2 flex flex-col items-center gap-2">
-      {purchase.receiptImageUrl && kind !== 'image' ? (
-        <button
-          type="button"
-          onClick={() => openFileViewer({ url: purchase.receiptImageUrl, name: receiptName })}
-          className="py-8 flex flex-col items-center gap-2 text-sm font-semibold text-avocado-700 dark:text-avocado-300"
-        >
-          <FileText className="w-10 h-10" />
-          {kind === 'xml' ? tr('Ver factura electrónica', 'View e-invoice') : tr('Ver PDF', 'View PDF')}
-        </button>
-      ) : purchase.receiptImageUrl ? (
-        <button
-          type="button"
-          onClick={() => openFileViewer({ url: purchase.receiptImageUrl, name: receiptName })}
-          title={tr('Ver la foto completa', 'View full photo')}
-        >
-          <img
-            src={purchase.receiptImageUrl}
-            alt={`${tr('Factura', 'Receipt')} ${purchase.supermarket}`}
-            className="max-w-full max-h-[60vh] object-contain rounded-xl"
+    <div className="space-y-2">
+      <div className="rounded-2xl bg-[var(--glass-bg-subtle)] border border-[var(--glass-border)] p-3 space-y-2">
+        {pdfFile ? (
+          <FileThumb
+            source={fileUrl(pdfFile)}
+            name={pdfFile.name}
+            mime="application/pdf"
+            onOpen={(url) => openFileViewer({ url, name: pdfFile.name, mime: 'application/pdf' })}
           />
-        </button>
-      ) : (
-        <p className="py-8 text-sm text-[var(--text-muted)]">{tr('Sin imagen de la factura', 'No receipt image')}</p>
-      )}
-      {invoiceFiles && invoiceFiles.length > 0 && onOpenInvoiceFile && (
-        <div className="w-full px-1 pb-1">
-          <p className="text-xs font-semibold text-[var(--text-secondary)]">{tr('Archivos originales del correo', 'Original email files')}</p>
-          <InvoiceFilesList files={invoiceFiles} onOpen={onOpenInvoiceFile} />
-        </div>
+        ) : purchase.receiptImageUrl ? (
+          <FileThumb
+            source={purchase.receiptImageUrl}
+            name={receiptName}
+            onOpen={(url) => openFileViewer({ url, name: receiptName })}
+          />
+        ) : (
+          <p className="py-8 text-center text-sm text-[var(--text-muted)]">{tr('Sin imagen de la factura', 'No receipt image')}</p>
+        )}
+        {hasFiles && <p className="px-1 text-xs text-[var(--text-muted)] truncate" title={mainName}>{mainName}</p>}
+        {extraFiles.length > 0 && (
+          <ul className="pt-1 space-y-1">
+            {extraFiles.map((f) => (
+              <li key={f.part}>
+                <button
+                  type="button"
+                  onClick={() => openFile(f)}
+                  title={f.label}
+                  className="w-full min-h-11 flex items-center gap-3 px-1.5 rounded-lg text-left hover:bg-[var(--glass-bg-hover)] transition"
+                >
+                  <span className="w-8 h-8 rounded-lg border border-[var(--glass-border-strong)] bg-[var(--bg-primary)] flex items-center justify-center shrink-0 text-avocado-700 dark:text-avocado-300">
+                    {f.part === 'pdf' ? <FileText className="w-4 h-4" /> : <FileCode2 className="w-4 h-4" />}
+                  </span>
+                  <span className="text-sm font-medium truncate">{f.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {canZip && (
+        <Button variant="secondary" block onClick={() => void downloadAll()} disabled={zipping}>
+          {zipping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+          {tr('Descargar ZIP', 'Download ZIP')}
+        </Button>
       )}
     </div>
   );
@@ -130,16 +190,8 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
         <aside className="hidden md:block md:sticky md:top-0">{photo}</aside>
 
         <div className="space-y-4 min-w-0">
-          {(purchase.receiptImageUrl || (invoiceFiles && invoiceFiles.length > 0)) && (
-            <details className="md:hidden group rounded-2xl border border-[var(--glass-border)]">
-              <summary className="list-none cursor-pointer min-h-12 px-4 flex items-center justify-between text-sm font-semibold">
-                <span className="flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-avocado-600" /> {tr('Ver la factura original', 'View the original receipt')}
-                </span>
-                <ChevronDown className="w-4 h-4 text-[var(--text-muted)] transition group-open:rotate-180" />
-              </summary>
-              <div className="px-2 pb-2">{photo}</div>
-            </details>
+          {hasFiles && (
+            <div className="md:hidden">{photo}</div>
           )}
 
           <section>
