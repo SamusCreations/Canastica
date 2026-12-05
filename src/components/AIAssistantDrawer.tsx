@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Loader2, Send, Sparkles, User, X } from 'lucide-react';
+import { Bot, ChevronDown, Loader2, Send, Sparkles, User, X } from 'lucide-react';
 import { answerHouseholdQuestion } from '../services/geminiAndSupabaseService';
+import { useBackClose } from '../lib/backNavigation';
 import {
   Household,
   PantryItem,
@@ -28,12 +29,20 @@ interface AIAssistantDrawerProps {
   predictions: RestockPrediction[];
 }
 
-const SUGGESTED_QUESTIONS = [
-  '¿Cuánto gastamos en carne en septiembre?',
-  '¿Cuál fue la compra más cara del año?',
-  '¿En qué supermercado sale más barato el pollo y la leche?',
-  '¿Qué productos están por agotarse o vencer pronto?',
-];
+const SUGGESTED_QUESTIONS = {
+  es: ['¿Cuánto gastamos en carne?', '¿Compra más cara del año?', '¿Dónde sale más barata la leche?', '¿Qué se acaba pronto?'],
+  en: ['How much did we spend on meat?', 'Most expensive purchase this year?', 'Where is milk cheapest?', 'What runs out soon?'],
+};
+
+const HIDE_SUGGESTIONS_KEY = 'glasscart_assistant_hide_suggestions';
+
+function readHidden(): boolean {
+  try {
+    return localStorage.getItem(HIDE_SUGGESTIONS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
   isOpen,
@@ -46,14 +55,28 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
   pantry,
   predictions,
 }) => {
+  const en = household.language === 'en';
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'msg-welcome',
       role: 'assistant',
-      text: `¡Hola! Soy el **Asistente** de **${household.name}**. Pregúntame en lenguaje natural sobre tus facturas, gastos por categoría en colones (₡), comparador de supermercados o predicciones de reposición.`,
-      timestamp: 'Ahora',
+      text: en
+        ? 'Hi! Ask me about your **purchases**, **prices** or what **runs out soon**.'
+        : '¡Hola! Pregúntame por tus **compras**, **precios** o lo que **se acaba pronto**.',
+      timestamp: en ? 'Now' : 'Ahora',
     },
   ]);
+  const [hideSuggestions, setHideSuggestions] = useState(readHidden);
+  const toggleSuggestions = () => {
+    setHideSuggestions((v) => {
+      try {
+        localStorage.setItem(HIDE_SUGGESTIONS_KEY, v ? '0' : '1');
+      } catch {
+        // storage blocked: only for this session
+      }
+      return !v;
+    });
+  };
   const [input, setInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -104,6 +127,8 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
     }
   }, [isOpen, initialPrompt]);
 
+  useBackClose(isOpen, onClose);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isThinking]);
@@ -140,17 +165,16 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold flex items-center gap-1.5">
-                Asistente Conversacional del Hogar
+                {en ? 'Assistant' : 'Asistente'}
                 <Sparkles className="w-3.5 h-3.5 text-avocado-600 dark:text-avocado-400" />
               </h3>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Responde con los datos de tus facturas y despensa
-              </p>
+              <p className="text-[11px] text-[var(--text-muted)]">{en ? 'Uses your household data' : 'Usa los datos de tu hogar'}</p>
             </div>
           </div>
           <button
             onClick={onClose}
             className="p-2 rounded-xl liquid-glass liquid-glass-interactive"
+            aria-label={en ? 'Close' : 'Cerrar'}
           >
             <X className="w-5 h-5" />
           </button>
@@ -211,16 +235,29 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
 
         {/* Suggested Quick Questions + Input */}
         <div className="p-4 border-t border-[var(--glass-border)] space-y-3 bg-[var(--glass-bg-subtle)]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {SUGGESTED_QUESTIONS.map((q) => (
-              <button
-                key={q}
-                onClick={() => sendQuestion(q)}
-                className="text-[11px] px-2.5 py-1 rounded-lg liquid-glass liquid-glass-interactive text-avocado-600 dark:text-avocado-400 font-medium"
-              >
-                {q}
-              </button>
-            ))}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={toggleSuggestions}
+              aria-expanded={!hideSuggestions}
+              className="flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${hideSuggestions ? '-rotate-90' : ''}`} />
+              {en ? 'Suggestions' : 'Sugerencias'}
+            </button>
+            {!hideSuggestions && (
+              <div className="flex flex-wrap items-center gap-1.5 stagger">
+                {SUGGESTED_QUESTIONS[en ? 'en' : 'es'].map((q) => (
+                  <button
+                    key={q}
+                    onClick={() => sendQuestion(q)}
+                    className="text-[11px] px-2.5 py-1 rounded-lg liquid-glass liquid-glass-interactive text-avocado-600 dark:text-avocado-400 font-medium"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <form
@@ -234,12 +271,13 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder='Pregunta ej.: "¿Cuánto gastamos en carne en septiembre?"...'
+              placeholder={en ? 'Ask something…' : 'Escribe tu pregunta…'}
               className="liquid-input flex-1 px-4 py-2.5 rounded-xl text-xs"
             />
             <button
               type="submit"
               disabled={!input.trim() || isThinking}
+              aria-label={en ? 'Send' : 'Enviar'}
               className="liquid-lens-btn px-4 py-2.5 rounded-xl text-white disabled:opacity-40 flex items-center justify-center"
             >
               <Send className="w-4 h-4" />

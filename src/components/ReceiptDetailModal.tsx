@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
+import { getAppLanguage, tr } from '../lib/i18n';
 import { receiptFileKind } from '../utils/receiptFile';
-import { Calendar, Pencil, Store, Tag, Trash2, User, Users, X } from 'lucide-react';
-import { CurrencyCode, HouseholdMember, Purchase } from '../types/grocery';
+import { openFileViewer } from '../lib/fileViewer';
+import { Download, FileCode2, FileText, Loader2, Pencil, Store, Trash2 } from 'lucide-react';
+import { CurrencyCode, HouseholdMember, Purchase, purchaseTypeLabel } from '../types/grocery';
 import { formatCurrency } from '../utils/formatters';
-import { Avatar } from './Avatar';
 import { InboundFile } from '../services/inboundInvoicesService';
-import { InvoiceFilesList } from './InvoiceFilesList';
+import { FileThumb } from './FileThumb';
+import { Sheet } from './ui/Sheet';
+import { Button } from './ui/Form';
 
 interface ReceiptDetailModalProps {
   purchase: Purchase | null;
@@ -16,9 +19,11 @@ interface ReceiptDetailModalProps {
   onDelete?: (purchase: Purchase) => void;
   /** Original files of the email invoice the purchase was imported from */
   invoiceFiles?: InboundFile[];
-  onOpenInvoiceFile?: (file: InboundFile, download: boolean) => void;
+  /** Signed link to one of the email invoice files */
+  getInvoiceFileUrl?: (file: InboundFile) => Promise<string | null>;
 }
 
+/** Read-only purchase detail with edit / delete. One scroll area; photo collapses on phones. */
 export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   purchase,
   members,
@@ -27,9 +32,10 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   onEdit,
   onDelete,
   invoiceFiles,
-  onOpenInvoiceFile,
+  getInvoiceFileUrl,
 }) => {
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [zipping, setZipping] = useState(false);
   if (!purchase) return null;
   const confirmingDelete = confirmingDeleteId === purchase.id;
 
@@ -37,210 +43,203 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
   // Costa Rican receipts usually print prices with IVA already included
   const taxesIncluded =
     purchase.taxes > 0 &&
-    (purchase.notes?.includes('IVA incluido') ||
-      Math.abs(purchase.subtotal - purchase.discounts - purchase.totalAmount) <= 2);
+    (purchase.notes?.includes('IVA incluido') || Math.abs(purchase.subtotal - purchase.discounts - purchase.totalAmount) <= 2);
+  const kind = purchase.receiptImageUrl ? receiptFileKind(purchase.receiptImageUrl) : null;
+  const receiptName = `${tr('Factura', 'Receipt')} ${purchase.supermarket} ${purchase.purchaseDate}.${kind === 'xml' ? 'xml' : kind === 'pdf' ? 'pdf' : 'jpg'}`;
+
+  const fileUrl = (f: InboundFile) => () => (getInvoiceFileUrl ? getInvoiceFileUrl(f) : Promise.resolve(null));
+  const files = invoiceFiles ?? [];
+  // The PDF of an emailed invoice is the most readable preview; otherwise the stored photo/PDF/XML
+  const pdfFile = files.find((f) => f.part === 'pdf');
+  const extraFiles = files.filter((f) => f !== pdfFile);
+
+  const downloadAll = async () => {
+    setZipping(true);
+    try {
+      const entries: { name: string; get: () => Promise<string | null> }[] = [];
+      for (const f of files) entries.push({ name: f.name, get: fileUrl(f) });
+      const { zipSync } = await import('fflate');
+      const out: Record<string, Uint8Array> = {};
+      for (const e of entries) {
+        const url = await e.get();
+        if (!url) continue;
+        const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+        let name = e.name;
+        for (let n = 2; out[name]; n++) name = e.name.replace(/(\.[^.]+)?$/, `-${n}$1`);
+        out[name] = bytes;
+      }
+      const blob = new Blob([zipSync(out, { level: 6 })], { type: 'application/zip' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${receiptName.replace(/\.[^.]+$/, '')}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } finally {
+      setZipping(false);
+    }
+  };
+
+  const hasFiles = Boolean(purchase.receiptImageUrl) || files.length > 0;
+  // Only emailed invoices (several files) get the zip; a single photo or PDF is downloaded from the viewer
+  const canZip = files.length > 0;
+  const openFile = (f: InboundFile) => {
+    const mime = f.part === 'pdf' ? 'application/pdf' : 'application/xml';
+    void fileUrl(f)().then((url) => url && openFileViewer({ url, name: f.name, mime }));
+  };
+  const mainName = pdfFile ? pdfFile.name : receiptName;
+
+  // Like a document card: big preview, its file name, the other files as a list; "download all" below the card
+  const photo = (
+    <div className="space-y-2">
+      <div className="rounded-2xl bg-[var(--glass-bg-subtle)] border border-[var(--glass-border)] p-3 space-y-2">
+        {pdfFile ? (
+          <FileThumb
+            source={fileUrl(pdfFile)}
+            name={pdfFile.name}
+            mime="application/pdf"
+            onOpen={(url) => openFileViewer({ url, name: pdfFile.name, mime: 'application/pdf' })}
+          />
+        ) : purchase.receiptImageUrl ? (
+          <FileThumb
+            source={purchase.receiptImageUrl}
+            name={receiptName}
+            onOpen={(url) => openFileViewer({ url, name: receiptName })}
+          />
+        ) : (
+          <p className="py-8 text-center text-sm text-[var(--text-muted)]">{tr('Sin imagen de la factura', 'No receipt image')}</p>
+        )}
+        {hasFiles && <p className="px-1 text-xs text-[var(--text-muted)] truncate" title={mainName}>{mainName}</p>}
+        {extraFiles.length > 0 && (
+          <ul className="pt-1 space-y-1">
+            {extraFiles.map((f) => (
+              <li key={f.part}>
+                <button
+                  type="button"
+                  onClick={() => openFile(f)}
+                  title={f.label}
+                  className="w-full min-h-11 flex items-center gap-3 px-1.5 rounded-lg text-left hover:bg-[var(--glass-bg-hover)] transition"
+                >
+                  <span className="w-8 h-8 rounded-lg border border-[var(--glass-border-strong)] bg-[var(--bg-primary)] flex items-center justify-center shrink-0 text-avocado-700 dark:text-avocado-300">
+                    {f.part === 'pdf' ? <FileText className="w-4 h-4" /> : <FileCode2 className="w-4 h-4" />}
+                  </span>
+                  <span className="text-sm font-medium truncate">{f.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {canZip && (
+        <Button variant="secondary" block onClick={() => void downloadAll()} disabled={zipping}>
+          {zipping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+          {tr('Descargar ZIP', 'Download ZIP')}
+        </Button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-md animate-spring-in">
-      <div className="liquid-glass-elevated w-full max-w-4xl rounded-2xl overflow-hidden max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--glass-border)]">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl liquid-glass-subtle flex items-center justify-center text-avocado-600 dark:text-avocado-400">
-              <Store className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold">{purchase.supermarket} — Factura Registrada</h3>
-              <p className="text-xs text-[var(--text-muted)] flex items-center gap-2">
-                <Calendar className="w-3.5 h-3.5" /> {purchase.purchaseDate} • Pagado por{' '}
-                {buyer?.name || 'Miembro del Hogar'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {onEdit && (
-              <button
-                onClick={() => onEdit(purchase)}
-                className="px-3 py-2 rounded-xl liquid-glass liquid-glass-interactive text-xs font-bold flex items-center gap-1.5"
-              >
-                <Pencil className="w-4 h-4" /> <span className="hidden sm:inline">Editar factura</span>
-              </button>
-            )}
-            {onDelete && (
-              <button
-                onClick={() => setConfirmingDeleteId(purchase.id)}
-                className="px-3 py-2 rounded-xl liquid-glass liquid-glass-interactive text-xs font-bold flex items-center gap-1.5 text-rose-600 dark:text-rose-400"
-              >
-                <Trash2 className="w-4 h-4" /> <span className="hidden sm:inline">Eliminar</span>
-              </button>
-            )}
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl liquid-glass liquid-glass-interactive"
-              aria-label="Cerrar"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {confirmingDelete && onDelete && (
-          <div className="mx-6 mt-4 p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 flex flex-col sm:flex-row sm:items-center gap-3 animate-spring-in">
-            <p className="text-xs text-rose-700 dark:text-rose-300 flex-1">
-              ¿Eliminar la factura de <strong>{purchase.supermarket}</strong> del {purchase.purchaseDate} por{' '}
-              <strong>{formatCurrency(purchase.totalAmount, currency)}</strong>? Esta acción no se puede deshacer.
+    <Sheet
+      onClose={onClose}
+      title={purchase.supermarket}
+      subtitle={`${purchaseTypeLabel(purchase.purchaseType, getAppLanguage())} · ${purchase.purchaseDate} · ${tr('pagó', 'paid by')} ${buyer?.name.split(' ')[0] || tr('un miembro', 'a member')}`}
+      icon={<Store className="w-5 h-5" />}
+      size="lg"
+      footer={
+        confirmingDelete && onDelete ? (
+          <div className="space-y-3">
+            <p className="text-sm">
+              {tr('¿Eliminar esta compra de', 'Delete this purchase of')} <strong>{formatCurrency(purchase.totalAmount, currency)}</strong>? {tr('No se puede deshacer.', 'It cannot be undone.')}
             </p>
-            <div className="flex gap-2 shrink-0">
-              <button
-                onClick={() => setConfirmingDeleteId(null)}
-                className="px-3 py-2 rounded-lg liquid-glass liquid-glass-interactive text-xs font-semibold"
-              >
-                Cancelar
-              </button>
-              <button
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+              <Button variant="secondary" size="lg" onClick={() => setConfirmingDeleteId(null)}>
+                {tr('Cancelar', 'Cancel')}
+              </Button>
+              <Button
+                size="lg"
+                className="!bg-coral-500 hover:!bg-coral-400"
                 onClick={() => {
                   setConfirmingDeleteId(null);
                   onDelete(purchase);
                 }}
-                className="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
               >
-                Sí, eliminar
-              </button>
+                <Trash2 className="w-4 h-4" /> {tr('Sí, eliminar', 'Yes, delete')}
+              </Button>
             </div>
           </div>
-        )}
-
-        <div className="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-12 gap-6">
-          {/* Original Stored Receipt Image */}
-          <div className="md:col-span-5 liquid-glass-subtle rounded-xl p-3 flex flex-col items-center">
-            <span className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
-              Imagen Original de la Factura
-            </span>
-            {purchase.receiptImageUrl && receiptFileKind(purchase.receiptImageUrl) !== 'image' ? (
-              <a
-                href={purchase.receiptImageUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="py-10 text-xs font-semibold text-avocado-700 dark:text-avocado-300 underline"
-              >
-                {receiptFileKind(purchase.receiptImageUrl) === 'xml' ? 'Abrir factura electrónica (XML)' : 'Abrir factura en PDF'}
-              </a>
-            ) : purchase.receiptImageUrl ? (
-              <img
-                src={purchase.receiptImageUrl}
-                alt={`Factura ${purchase.supermarket}`}
-                className="max-w-full h-auto rounded-lg shadow-sm"
-              />
-            ) : (
-              <p className="py-10 text-xs text-[var(--text-muted)]">Sin imagen de la factura</p>
+        ) : onEdit || onDelete ? (
+          <div className="flex gap-2">
+            {onDelete && (
+              <Button variant="danger" size="lg" onClick={() => setConfirmingDeleteId(purchase.id)} aria-label={tr('Eliminar compra', 'Delete purchase')}>
+                <Trash2 className="w-5 h-5" />
+                <span className="hidden sm:inline">{tr('Eliminar', 'Delete')}</span>
+              </Button>
             )}
-            {invoiceFiles && invoiceFiles.length > 0 && onOpenInvoiceFile && (
-              <div className="w-full mt-2">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">Archivos originales del correo</span>
-                <InvoiceFilesList files={invoiceFiles} onOpen={onOpenInvoiceFile} />
-              </div>
+            {onEdit && (
+              <Button size="lg" className="flex-1 sm:flex-none sm:ml-auto" onClick={() => onEdit(purchase)}>
+                <Pencil className="w-4 h-4" /> {tr('Editar compra', 'Edit purchase')}
+              </Button>
             )}
           </div>
+        ) : undefined
+      }
+    >
+      <div className="md:grid md:grid-cols-[minmax(0,260px)_minmax(0,1fr)] md:gap-6 md:items-start space-y-4 md:space-y-0">
+        <aside className="hidden md:block md:sticky md:top-0">{photo}</aside>
 
-          {/* Itemized Breakdown */}
-          <div className="md:col-span-7 flex flex-col justify-between space-y-4">
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-bold">
-                  Productos Normalizados ({purchase.items.length})
-                </h4>
-                {buyer && (
-                  <div className="flex items-center gap-2 px-3 py-1 rounded-full liquid-glass-subtle text-xs font-semibold">
-                    <Avatar name={buyer.name} src={buyer.avatarUrl} color={buyer.accentColor} className="w-4 h-4" />
-                    <span>{buyer.name}</span>
-                  </div>
-                )}
-              </div>
+        <div className="space-y-4 min-w-0">
+          {hasFiles && (
+            <div className="md:hidden">{photo}</div>
+          )}
 
-              <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
-                {purchase.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="liquid-glass-subtle rounded-xl p-3 flex items-center justify-between gap-3"
-                  >
+          <section>
+            <h3 className="text-sm font-bold mb-1">{tr('Productos', 'Items')} ({purchase.items.length})</h3>
+            <ul className="divide-y divide-[var(--glass-border)]">
+              {purchase.items.map((item) => {
+                const owner = item.isShared ? null : members.find((m) => m.id === (item.assignedTo ?? purchase.createdBy));
+                return (
+                  <li key={item.id} className="py-3 flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs truncate">
-                          {item.normalizedName}
-                        </span>
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${
-                            item.isShared
-                              ? 'bg-avocado-500/15 text-avocado-600 dark:text-avocado-400'
-                              : 'bg-purple-500/15 text-purple-600 dark:text-purple-400'
-                          }`}
-                        >
-                          {item.isShared ? (
-                            <>
-                              <Users className="w-2.5 h-2.5" /> Compartido
-                            </>
-                          ) : (
-                            <>
-                              <User className="w-2.5 h-2.5" /> Personal
-                              {(() => {
-                                const owner = members.find((m) => m.id === (item.assignedTo ?? purchase.createdBy));
-                                return owner ? `: ${owner.name.split(' ')[0]}` : '';
-                              })()}
-                            </>
-                          )}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-2 mt-0.5">
-                        <span className="font-mono text-[10px]">
-                          Factura: {item.rawReceiptName}
-                        </span>
-                        <span>•</span>
-                        <span className="flex items-center gap-1 text-avocado-600 dark:text-avocado-400 font-medium">
-                          <Tag className="w-3 h-3" /> {item.canonicalName}
-                        </span>
-                        <span>•</span>
-                        <span>
-                          {item.quantity} {item.unit} ({item.baseUnitQuantity.toLocaleString('es-CR')}{' '}
-                          {item.baseUnit})
-                        </span>
-                      </div>
+                      <p className="text-[15px] font-medium truncate">{item.normalizedName}</p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        {item.quantity} {item.unit} · {formatCurrency(item.unitPrice, currency)} {tr('c/u', 'each')}
+                        {owner ? ` · ${tr('de', 'for')} ${owner.name.split(' ')[0]}` : ''}
+                      </p>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                        {formatCurrency(item.totalPrice, currency)}
-                      </div>
-                      <div className="text-[10px] text-[var(--text-muted)]">
-                        {formatCurrency(item.unitPrice, currency)} / {item.unit === 'kg' ? 'kg' : 'unid'}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+                    <span className="text-[15px] font-semibold tabular-nums shrink-0">{formatCurrency(item.totalPrice, currency)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
 
-            <div className="liquid-glass-subtle rounded-xl p-4 space-y-1.5 text-xs">
-              <div className="flex justify-between text-[var(--text-secondary)]">
-                <span>Subtotal</span>
-                <span>{formatCurrency(purchase.subtotal, currency)}</span>
-              </div>
-              <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-medium">
-                <span>Descuentos</span>
-                <span>−{formatCurrency(purchase.discounts, currency)}</span>
-              </div>
-              <div className="flex justify-between text-[var(--text-secondary)]">
-                <span>{taxesIncluded ? 'IVA (incluido en los precios)' : 'Impuestos (IVA)'}</span>
-                <span>
-                  {taxesIncluded ? '' : '+'}
-                  {formatCurrency(purchase.taxes, currency)}
-                </span>
-              </div>
-              <div className="flex justify-between text-sm font-extrabold pt-2 border-t border-[var(--glass-border)] text-avocado-600 dark:text-avocado-400">
-                <span>Total General</span>
-                <span>{formatCurrency(purchase.totalAmount, currency)}</span>
-              </div>
+          <section className="rounded-2xl bg-[var(--glass-bg-subtle)] p-4 space-y-2 text-sm">
+            <div className="flex justify-between text-[var(--text-secondary)]">
+              <span>Subtotal</span>
+              <span className="tabular-nums">{formatCurrency(purchase.subtotal, currency)}</span>
             </div>
-          </div>
+            {purchase.discounts > 0 && (
+              <div className="flex justify-between text-avocado-700 dark:text-avocado-300">
+                <span>{tr('Descuentos', 'Discounts')}</span>
+                <span className="tabular-nums">−{formatCurrency(purchase.discounts, currency)}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-[var(--text-secondary)]">
+              <span>{taxesIncluded ? tr('IVA (incluido)', 'VAT (included)') : tr('IVA', 'VAT')}</span>
+              <span className="tabular-nums">
+                {taxesIncluded ? '' : '+'}
+                {formatCurrency(purchase.taxes, currency)}
+              </span>
+            </div>
+            <div className="flex justify-between text-base font-bold pt-2 border-t border-[var(--glass-border)]">
+              <span>Total</span>
+              <span className="tabular-nums">{formatCurrency(purchase.totalAmount, currency)}</span>
+            </div>
+          </section>
         </div>
       </div>
-    </div>
+    </Sheet>
   );
 };

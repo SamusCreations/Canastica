@@ -3,10 +3,12 @@
 // ============================================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Purchase, PurchaseItem, SupermarketStore } from '../types/grocery';
+import { tr } from '../lib/i18n';
+import { inferPurchaseType, type Purchase, type PurchaseItem, type SupermarketStore } from '../types/grocery';
 import type { ScannedReceiptResult } from './geminiAndSupabaseService';
 import { parseElectronicInvoiceXml } from '../lib/electronicInvoice';
 import { normalizeReceiptProduct } from '../lib/restockEngine';
+import { normalizeUnit } from '../lib/units';
 
 const BUCKET = 'inbound-invoices';
 export const INBOUND_DOMAIN = ((import.meta.env.VITE_INBOUND_DOMAIN as string | undefined) ?? '').trim();
@@ -49,18 +51,19 @@ export interface InboundInvoice {
   receivedAt: string;
 }
 
-const PART_LABEL: Record<InboundPart, string> = {
-  factura: 'el XML de la factura',
-  respuesta: 'la respuesta de Hacienda',
-  pdf: 'el PDF',
-};
+const partLabel = (part: InboundPart): string =>
+  ({
+    factura: tr('el XML de la factura', 'the invoice XML'),
+    respuesta: tr('la respuesta de Hacienda', "Hacienda's response"),
+    pdf: tr('el PDF', 'the PDF'),
+  })[part];
 
 /** "Falta el PDF y la respuesta de Hacienda" */
 export function missingText(missing: InboundPart[]): string {
-  const parts = missing.map((m) => PART_LABEL[m]);
+  const parts = missing.map(partLabel);
   if (parts.length === 0) return '';
-  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`;
-  return `Falta ${list}`;
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} ${tr('y', 'and')} ${parts[parts.length - 1]}`;
+  return tr(`Falta ${list}`, `Missing ${list}`);
 }
 
 export const isHaciendaRejected = (inv: InboundInvoice) => Boolean(inv.haciendaStatus && /rechaz/.test(inv.haciendaStatus));
@@ -262,7 +265,8 @@ export interface InboundFile {
   name: string;
 }
 
-const FILE_LABEL: Record<InboundPart, string> = { factura: 'Factura (XML)', respuesta: 'Respuesta de Hacienda (XML)', pdf: 'PDF' };
+const fileLabel = (part: InboundPart): string =>
+  ({ factura: tr('Factura (XML)', 'Invoice (XML)'), respuesta: tr('Respuesta de Hacienda (XML)', 'Hacienda response (XML)'), pdf: 'PDF' })[part];
 
 /** The original files stored for an email invoice, in a fixed order. */
 export function inboundFiles(invoice: InboundInvoice): InboundFile[] {
@@ -274,7 +278,7 @@ export function inboundFiles(invoice: InboundInvoice): InboundFile[] {
   ];
   return entries
     .filter(([, path]) => !!path)
-    .map(([part, path, fallback]) => ({ part, label: FILE_LABEL[part], path: path!, name: invoice.fileNames[part] || fallback }));
+    .map(([part, path, fallback]) => ({ part, label: fileLabel(part), path: path!, name: invoice.fileNames[part] || fallback }));
 }
 
 /** Signed link to a stored file; with `downloadName` the browser saves it under that name. */
@@ -333,7 +337,7 @@ export function purchaseFromScan(
     canonicalName: it.canonicalName || normalizeReceiptProduct(it.normalizedName).canonicalName,
     category: it.category,
     quantity: it.quantity,
-    unit: it.unit,
+    unit: normalizeUnit(it.unit),
     baseUnitQuantity: it.baseUnitQuantity,
     baseUnit: it.baseUnit,
     unitPrice: it.unitPrice,
@@ -356,8 +360,89 @@ export function purchaseFromScan(
     taxes: result.taxes || 0,
     totalAmount: result.receiptTotal || itemsTotal,
     notes: 'Importada por correo',
+    purchaseType: inferPurchaseType(known?.type, items.map((i) => i.category)),
     receiptImageUrl: dataUrl,
     ...(inboundInvoiceId ? { inboundInvoiceId } : {}),
     items,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Digital invoices imported by hand (XML, Hacienda response and/or PDF picked
+// from the device). Stored like emailed invoices so the purchase shows the same
+// preview, zip and full export columns.
+// ---------------------------------------------------------------------------
+
+export interface DigitalInvoiceBundle {
+  /** Id of the inbound_invoices row created on save */
+  id: string;
+  factura?: File;
+  respuesta?: File;
+  pdf?: File;
+  clave?: string | null;
+  issuer?: string | null;
+  total?: number | null;
+  issuedAt?: string | null;
+  haciendaStatus?: string | null;
+}
+
+/** Saves the files and the invoice row. Returns the row id, or null when it could not be stored. */
+export async function saveDigitalInvoice(sb: SupabaseClient, householdId: string, bundle: DigitalInvoiceBundle): Promise<string | null> {
+  const upload = async (file: File | undefined, suffix: string, contentType: string): Promise<string | null> => {
+    if (!file) return null;
+    const path = `${householdId}/${bundle.id}${suffix}`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, file, { contentType, upsert: true });
+    return error ? null : path;
+  };
+  const [xmlPath, responsePath, pdfPath] = await Promise.all([
+    upload(bundle.factura, '.xml', 'application/xml'),
+    upload(bundle.respuesta, '_respuesta.xml', 'application/xml'),
+    upload(bundle.pdf, '.pdf', 'application/pdf'),
+  ]);
+  if (!xmlPath && !pdfPath) return null;
+  const missing: InboundPart[] = [];
+  if (!xmlPath) missing.push('factura');
+  if (!responsePath) missing.push('respuesta');
+  if (!pdfPath) missing.push('pdf');
+  const fileNames: Partial<Record<InboundPart, string>> = {};
+  if (bundle.factura) fileNames.factura = bundle.factura.name;
+  if (bundle.respuesta) fileNames.respuesta = bundle.respuesta.name;
+  if (bundle.pdf) fileNames.pdf = bundle.pdf.name;
+  const { error } = await sb.from('inbound_invoices').insert({
+    id: bundle.id,
+    household_id: householdId,
+    sender: 'manual',
+    subject: bundle.pdf?.name ?? bundle.factura?.name ?? null,
+    clave: bundle.clave ?? null,
+    issuer: bundle.issuer ?? null,
+    total: bundle.total ?? null,
+    issued_at: bundle.issuedAt ?? null,
+    status: 'imported',
+    processed_at: new Date().toISOString(),
+    xml_path: xmlPath,
+    response_path: responsePath,
+    pdf_path: pdfPath,
+    file_names: fileNames,
+    hacienda_status: bundle.haciendaStatus ?? null,
+    is_complete: missing.length === 0,
+    missing,
+  });
+  if (error) {
+    // Uploaded files without a row would be orphans
+    await sb.storage.from(BUCKET).remove([xmlPath, responsePath, pdfPath].filter((p): p is string => Boolean(p)));
+    return null;
+  }
+  return bundle.id;
+}
+
+/** True when the household already has this invoice (same Hacienda key), imported or waiting. */
+export async function invoiceAlreadyRegistered(sb: SupabaseClient, householdId: string, clave: string): Promise<boolean> {
+  const { data } = await sb
+    .from('inbound_invoices')
+    .select('id')
+    .eq('household_id', householdId)
+    .eq('clave', clave)
+    .in('status', ['pending', 'imported'])
+    .limit(1);
+  return (data?.length ?? 0) > 0;
 }

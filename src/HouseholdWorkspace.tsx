@@ -1,26 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
-  Activity,
   AlertTriangle,
   BarChart3,
   Bell,
   Bot,
-  Camera,
   CheckCircle2,
-  Globe,
-  LayoutDashboard,
+  House,
+  LayoutGrid,
+  ListChecks,
   Loader2,
+  MessageSquareWarning,
   Moon,
-  Refrigerator,
+  Package,
   RefreshCw,
+  ScanLine,
+  Settings,
   ShoppingCart,
+  Sparkles,
   Sun,
   Users,
   WifiOff,
   X,
 } from 'lucide-react';
-import { AccountSheet } from './components/AccountSheet';
+import { SettingsView, SettingsSectionId } from './components/SettingsView';
+import { Sheet } from './components/ui/Sheet';
+import { FileViewerRoot } from './components/FileViewer';
+import { AiQueueSheet } from './components/AiQueueSheet';
+import { openFileViewer } from './lib/fileViewer';
+import { openReportProblem } from './lib/reportProblem';
+import { primeAppLanguage, setAppLanguage, tr } from './lib/i18n';
+import { standardizeQuantity } from './lib/units';
+import type { ThemePref } from './App';
 import { AIAssistantDrawer } from './components/AIAssistantDrawer';
 import { AnalyticsAndPricesView } from './components/AnalyticsAndPricesView';
 import { Avatar } from './components/Avatar';
@@ -56,7 +67,9 @@ import {
   removeAiQueueEntry,
   subscribeAiQueue,
   updateAiQueueEntry,
+  type AiQueueEntry,
 } from './lib/aiQueue';
+import { useBackClose } from './lib/backNavigation';
 import {
   describeSupabaseError,
   HouseholdMembership,
@@ -87,6 +100,7 @@ import {
   CurrencyCode,
   ExpenseSettlement,
   GroceryCategory,
+  GROCERY_CATEGORIES,
   Household,
   HouseholdNotification,
   LanguageCode,
@@ -119,18 +133,19 @@ import {
   subscribeOfflineQueue,
 } from './lib/offlineSync';
 import { notifyListAdded } from './lib/pushNotifications';
-import { getPendingSharedText, setPendingSharedText } from './lib/sharedText';
-import { ShareImportSheet } from './components/ShareImportSheet';
 import { SupermarketMode } from './components/SupermarketMode';
 import { ShareListSheet } from './components/ShareListSheet';
 import { PriceAlertsCard } from './components/PriceAlertsCard';
 import { InboundInvoicesCard } from './components/InboundInvoicesCard';
-import { EmailInvoicesSheet } from './components/EmailInvoicesSheet';
+import { EmailInvoicesSettings } from './components/EmailInvoicesSettings';
 import {
   canAutoImport,
   claimInboundForImport,
   inboundInvoiceForPurchase,
   inboundFiles,
+  invoiceAlreadyRegistered,
+  saveDigitalInvoice,
+  type DigitalInvoiceBundle,
   inboundFileUrl,
   InboundFile,
   isHaciendaRejected,
@@ -210,8 +225,8 @@ function findListPantryEntry(
 const DEMO_STATE_STORAGE_KEY = 'glasscart_household_state_crc_v2';
 const PREFS_STORAGE_KEY = 'glasscart_view_prefs_v1';
 
-type TabId = 'dashboard' | 'shopping-list' | 'restock-ai' | 'pantry' | 'analytics' | 'household';
-const TAB_IDS: TabId[] = ['dashboard', 'shopping-list', 'restock-ai', 'pantry', 'analytics', 'household'];
+type TabId = 'dashboard' | 'shopping-list' | 'restock-ai' | 'pantry' | 'analytics' | 'household' | 'settings';
+const TAB_IDS: TabId[] = ['dashboard', 'shopping-list', 'restock-ai', 'pantry', 'analytics', 'household', 'settings'];
 
 interface PersistedHouseholdState {
   household: Household;
@@ -296,6 +311,8 @@ interface HouseholdWorkspaceProps {
   householdId?: string;
   memberships: HouseholdMembership[];
   theme: 'light' | 'dark';
+  themePref: ThemePref;
+  onSetThemePref: (t: ThemePref) => void;
   onToggleTheme: () => void;
   onSwitchHousehold: (householdId: string) => void;
   onJoinHousehold: (inviteCode: string) => Promise<string | null>;
@@ -311,6 +328,8 @@ export function HouseholdWorkspace({
   householdId = '',
   memberships,
   theme,
+  themePref,
+  onSetThemePref,
   onToggleTheme,
   onSwitchHousehold,
   onJoinHousehold,
@@ -390,13 +409,14 @@ export function HouseholdWorkspace({
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [inspectedPurchase, setInspectedPurchase] = useState<Purchase | null>(null);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
-  const [queuedReview, setQueuedReview] = useState<{ id: string; dataUrl: string; result: ScannedReceiptResult } | null>(null);
+  const [queuedReview, setQueuedReview] = useState<{ id: string; dataUrl: string; result?: ScannedReceiptResult; manual?: boolean } | null>(null);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [assistantInitialPrompt, setAssistantInitialPrompt] = useState<string | null>(null);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [isAccountOpen, setIsAccountOpen] = useState(false);
-  // List shared from WhatsApp / pasted, waiting for review
-  const [sharedText, setSharedText] = useState<string | null>(() => getPendingSharedText());
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(null);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isQueueOpen, setIsQueueOpen] = useState(false);
+  const [analyticsSubTab, setAnalyticsSubTab] = useState<'overview' | 'purchases'>('overview');
   const [isSupermarketMode, setIsSupermarketMode] = useState(false);
   const [isShareListOpen, setIsShareListOpen] = useState(false);
   const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
@@ -404,7 +424,6 @@ export function HouseholdWorkspace({
   // Facturas por correo
   const [inboundInvoices, setInboundInvoices] = useState<InboundInvoice[]>([]);
   const [invoiceMailbox, setInvoiceMailbox] = useState<InvoiceMailbox | null>(null);
-  const [isEmailInvoicesOpen, setIsEmailInvoicesOpen] = useState(false);
   const [inboundBusyId, setInboundBusyId] = useState<string | null>(null);
 
   // Toast feedback
@@ -672,7 +691,13 @@ export function HouseholdWorkspace({
     if (!isCloud || !sb) return;
     const onOnline = () => {
       void flushOfflineQueue(sb).then((n) => {
-        if (n > 0) showToast(`${n} ${n === 1 ? 'cambio subido' : 'cambios subidos'} al volver la conexión`, 'success');
+        if (n > 0) showToast(
+          tr(
+            `${n} ${n === 1 ? 'cambio subido' : 'cambios subidos'} al volver la conexión`,
+            `${n} ${n === 1 ? 'change' : 'changes'} uploaded when back online`
+          ),
+          'success'
+        );
         void reload();
       });
     };
@@ -715,7 +740,9 @@ export function HouseholdWorkspace({
   // ------------------------------------------------------------------------
 
   const { predictions, learningProducts } = useMemo(() => {
-    return calculateRestockPredictions(purchases, {
+    // Restock only learns from groceries; hardware, clothes and gadgets aren't consumed on a cycle
+    const groceryPurchases = purchases.map((p) => ({ ...p, items: p.items.filter((it) => GROCERY_CATEGORIES.has(it.category)) }));
+    return calculateRestockPredictions(groceryPurchases, {
       lookbackMonths: household.restockLookbackMonths,
       alertThresholdDays: household.restockAlertDays,
       minPurchases: household.minPurchasesForPrediction,
@@ -801,6 +828,7 @@ export function HouseholdWorkspace({
       Pick<
         Household,
         | 'monthlyBudget'
+        | 'name'
         | 'restockLookbackMonths'
         | 'restockAlertDays'
         | 'minPurchasesForPrediction'
@@ -809,7 +837,7 @@ export function HouseholdWorkspace({
     >
   ) => {
     if (isCloud && !isAdmin) {
-      showToast('Solo un administrador del hogar puede cambiar estos ajustes.');
+      showToast(tr('Solo un administrador del hogar puede cambiar estos ajustes.', 'Only a household admin can change these settings.'));
       return;
     }
     setHousehold((prev) => ({ ...prev, ...patch }));
@@ -817,7 +845,7 @@ export function HouseholdWorkspace({
   };
 
   // Handler: Save a newly scanned or manually confirmed receipt
-  const handleSavePurchase = (scanned: Purchase) => {
+  const handleSavePurchase = (scanned: Purchase, digital?: DigitalInvoiceBundle) => {
     // Fresh UUIDs so rows are valid for Postgres and stable across devices
     const purchaseId = newId();
     const reviewedInbound = queuedReview?.id.startsWith(INBOUND_QUEUE_PREFIX)
@@ -826,7 +854,7 @@ export function HouseholdWorkspace({
     const newPurchase: Purchase = {
       ...scanned,
       id: purchaseId,
-      inboundInvoiceId: scanned.inboundInvoiceId ?? reviewedInbound,
+      inboundInvoiceId: scanned.inboundInvoiceId ?? reviewedInbound ?? (digital && isCloud ? digital.id : undefined),
       householdId: householdId || scanned.householdId,
       items: scanned.items.map((it) => ({ ...it, id: newId(), purchaseId })),
     };
@@ -845,7 +873,8 @@ export function HouseholdWorkspace({
       if (isCloud && sb) notifyPriceAlerts(sb, householdId, newPriceAlerts);
     }
 
-    const newPantryEntries: PantryItem[] = newPurchase.items.map((item) => {
+    // Only groceries go to the pantry (a drill or a shirt doesn't run out)
+    const newPantryEntries: PantryItem[] = newPurchase.items.filter((item) => GROCERY_CATEGORIES.has(item.category)).map((item) => {
       const normInfo = normalizeReceiptProduct(item.normalizedName);
       return {
         id: newId(),
@@ -909,7 +938,7 @@ export function HouseholdWorkspace({
       });
       crossOffNotification = pushNotification({
         type: 'auto_cross_off',
-        title: `Autotachado: ${matches.length} productos en Lista de Compras`,
+        title: tr(`Tachado automático: ${matches.length} productos de la lista`, `Auto check-off: ${matches.length} items on the list`),
         message: `La factura de ${newPurchase.supermarket} coincidió con ${matches
           .map((m) => m.shoppingListName)
           .join(', ')}.`,
@@ -918,6 +947,14 @@ export function HouseholdWorkspace({
 
     // Order matters: list items reference the purchase through a foreign key
     persist(async (client) => {
+      // Digital invoice imported by hand: its files and row go first (the purchase points to it)
+      if (digital && newPurchase.inboundInvoiceId === digital.id) {
+        const stored = await saveDigitalInvoice(client, householdId, digital).catch(() => null);
+        if (!stored) {
+          newPurchase.inboundInvoiceId = undefined;
+          setPurchases((prev) => prev.map((p) => (p.id === newPurchase.id ? { ...p, inboundInvoiceId: undefined } : p)));
+        }
+      }
       await insertPurchase(client, householdId, newPurchase);
       await deletePantryItems(client, [...replacedPantryIds]);
       await insertPantryItems(client, householdId, newPantryEntries);
@@ -930,7 +967,7 @@ export function HouseholdWorkspace({
     });
 
     if (isCloud) {
-      showToast(`Factura de ${newPurchase.supermarket} guardada`, 'success');
+      showToast(tr(`Compra de ${newPurchase.supermarket} guardada`, `${newPurchase.supermarket} purchase saved`), 'success');
     }
   };
 
@@ -947,7 +984,7 @@ export function HouseholdWorkspace({
     setEditingPurchase(null);
     setInspectedPurchase(null);
     persist((client) => updatePurchase(client, householdId, updated));
-    showToast(`Factura de ${updated.supermarket} actualizada`, 'success');
+    showToast(tr(`Compra de ${updated.supermarket} actualizada`, `${updated.supermarket} purchase updated`), 'success');
   };
 
   // Handler: Delete a receipt; list items it had crossed off stay checked but are unlinked
@@ -960,7 +997,7 @@ export function HouseholdWorkspace({
     );
     setInspectedPurchase(null);
     persist((client) => deletePurchase(client, householdId, target.id));
-    showToast(`Factura de ${target.supermarket} eliminada`, 'success');
+    showToast(tr(`Compra de ${target.supermarket} eliminada`, `${target.supermarket} purchase deleted`), 'success');
   };
 
   const handleUndoAutoCrossOff = () => {
@@ -1001,8 +1038,7 @@ export function HouseholdWorkspace({
       name: it.name,
       canonicalName: it.canonicalName,
       category: it.category,
-      quantity: it.quantity,
-      unit: it.unit,
+      ...standardizeQuantity(it.quantity, it.unit),
       isChecked: false,
       isPredicted: Boolean(it.isPredicted),
       predictedReason: it.predictedReason,
@@ -1077,15 +1113,15 @@ export function HouseholdWorkspace({
     if (!sb) return;
     // Incomplete sets (or ones Hacienda rejected) are never imported on their own: ask first
     if (isHaciendaRejected(invoice)) {
-      if (!window.confirm('Hacienda rechazó esta factura, así que puede no ser válida. ¿La procesas igualmente?')) return;
+      if (!window.confirm(tr('Hacienda rechazó esta factura, así que puede no ser válida. ¿La procesas igualmente?', 'Hacienda rejected this invoice, so it may not be valid. Process it anyway?'))) return;
     } else if (!invoice.isComplete) {
-      if (!window.confirm(`Esta factura llegó incompleta. ${missingText(invoice.missing)}. ¿La procesas igualmente?`)) return;
+      if (!window.confirm(tr(`Esta factura llegó incompleta. ${missingText(invoice.missing)}. ¿La procesas igualmente?`, 'This invoice arrived incomplete. Process it anyway?'))) return;
     }
     setInboundBusyId(invoice.id);
     try {
       const scan = await loadInboundScan(sb, invoice);
       if (!scan) {
-        showToast('No pudimos leer esa factura. Puedes descartarla y registrarla a mano.');
+        showToast(tr('No pudimos leer esa factura. Puedes descartarla y registrarla a mano.', 'We could not read that invoice. You can discard it and enter it by hand.'));
         return;
       }
       setQueuedReview({ id: `${INBOUND_QUEUE_PREFIX}${invoice.id}`, dataUrl: scan.dataUrl, result: scan.result });
@@ -1102,16 +1138,24 @@ export function HouseholdWorkspace({
   const handleOpenInboundFile = async (file: InboundFile, download: boolean) => {
     if (!sb) return;
     const url = await inboundFileUrl(sb, file.path, download ? file.name : undefined);
-    if (!url) return showToast('No se pudo abrir el archivo.');
-    if (download) {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = file.name;
-      a.rel = 'noopener';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    } else window.open(url, '_blank', 'noopener');
+    if (!url) return showToast(tr('No se pudo abrir el archivo.', 'The file could not be opened.'));
+    if (!download) {
+      const downloadUrl = (await inboundFileUrl(sb, file.path, file.name)) ?? undefined;
+      openFileViewer({
+        url,
+        name: file.name,
+        mime: file.part === 'pdf' ? 'application/pdf' : 'application/xml',
+        downloadUrl,
+      });
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   };
 
   // Email invoice behind the purchase being viewed (null = none)
@@ -1149,7 +1193,13 @@ export function HouseholdWorkspace({
       const imported = importedIds.size;
       if (imported > 0) {
         setInboundInvoices((prev) => prev.filter((i) => !importedIds.has(i.id)));
-        showToast(`${imported} ${imported === 1 ? 'factura importada' : 'facturas importadas'} del correo`, 'success');
+        showToast(
+          tr(
+            `${imported} ${imported === 1 ? 'factura importada' : 'facturas importadas'} del correo`,
+            `${imported} ${imported === 1 ? 'invoice' : 'invoices'} imported from email`
+          ),
+          'success'
+        );
       }
       autoImportingRef.current = false;
     })();
@@ -1180,8 +1230,8 @@ export function HouseholdWorkspace({
             break; // Still down: try again on the next round
           }
           updateAiQueueEntry(entry.id, { status: 'ready', result });
-          showToast('Una factura de la cola está lista para revisar', 'success');
-          notifyAiQueue('Canastica', 'Una factura en cola está lista para revisar.');
+          showToast(tr('Una factura de la cola está lista para revisar', 'A queued receipt is ready to review'), 'success');
+          notifyAiQueue('Canastica', tr('Una factura en cola está lista para revisar.', 'A queued receipt is ready to review.'));
         } else {
           const items = await parseShoppingInputWithAI(entry.text, entry.language);
           if (items === null) {
@@ -1190,8 +1240,8 @@ export function HouseholdWorkspace({
           }
           addShoppingItemsRef.current(items.length > 0 ? items : parseShoppingInputLocally(entry.text));
           removeAiQueueEntry(entry.id);
-          showToast('Se agregaron a la lista los productos que estaban en cola', 'success');
-          notifyAiQueue('Canastica', 'Tu lista de compras en cola ya se agregó.');
+          showToast(tr('Se agregaron a la lista los productos que estaban en cola', 'The queued items were added to the list'), 'success');
+          notifyAiQueue('Canastica', tr('Tu lista de compras en cola ya se agregó.', 'Your queued shopping list was added.'));
         }
       }
     } finally {
@@ -1217,10 +1267,46 @@ export function HouseholdWorkspace({
     return () => window.clearTimeout(timer);
   }, [queuedPending, processAiQueue]);
 
-  const openQueuedReview = () => {
-    const next = queuedReady[0];
-    if (next?.kind !== 'receipt' || !next.result) return;
-    setQueuedReview({ id: next.id, dataUrl: next.dataUrl, result: next.result });
+  // Ver cola > Reintentar: ask the AI again right now for this entry
+  const retryQueueEntry = async (entry: AiQueueEntry) => {
+    if (entry.kind === 'receipt') {
+      const result = await scanReceiptImageWithAI(entry.dataUrl, entry.language);
+      if (result.aiUnavailable) {
+        updateAiQueueEntry(entry.id, { attempts: entry.attempts + 1 });
+        return showToast(tr('La IA sigue sin responder. Puedes registrarla a mano.', 'The AI is still not answering. You can enter it by hand.'));
+      }
+      if (result.isBlurry) {
+        updateAiQueueEntry(entry.id, { attempts: entry.attempts + 1 });
+        return showToast(tr('La IA no pudo leer la foto. Regístrala a mano.', 'The AI could not read the photo. Enter it by hand.'));
+      }
+      updateAiQueueEntry(entry.id, { status: 'ready', result });
+      return showToast(tr('Lista para revisar', 'Ready to review'), 'success');
+    }
+    const items = await parseShoppingInputWithAI(entry.text, entry.language);
+    if (items === null) {
+      updateAiQueueEntry(entry.id, { attempts: entry.attempts + 1 });
+      return showToast(tr('La IA sigue sin responder.', 'The AI is still not answering.'));
+    }
+    addShoppingItemsRef.current(items.length > 0 ? items : parseShoppingInputLocally(entry.text));
+    removeAiQueueEntry(entry.id);
+    showToast(tr('Se agregaron a la lista', 'Added to the list'), 'success');
+  };
+
+  // Ver cola > A mano: open the photo and type the items (the entry leaves the queue when saved)
+  const enterQueuedManually = (entry: AiQueueEntry) => {
+    if (entry.kind === 'shopping') {
+      addShoppingItemsRef.current(parseShoppingInputLocally(entry.text));
+      removeAiQueueEntry(entry.id);
+      return showToast(tr('Se agregaron a la lista sin IA', 'Added to the list without AI'), 'success');
+    }
+    setIsQueueOpen(false);
+    setQueuedReview({ id: entry.id, dataUrl: entry.dataUrl, manual: true });
+  };
+
+  const openQueuedReview = (entry = queuedReady[0]) => {
+    if (entry?.kind !== 'receipt' || !entry.result) return;
+    setIsQueueOpen(false);
+    setQueuedReview({ id: entry.id, dataUrl: entry.dataUrl, result: entry.result });
   };
 
   const loadActivity = useMemo(
@@ -1276,7 +1362,7 @@ export function HouseholdWorkspace({
             quantity: 1,
             unit: norm.baseUnit === 'ml' ? 'L' : norm.baseUnit === 'g' ? 'kg' : 'paq',
             isPredicted: true,
-            predictedReason: `Marcado como "Se acabó" por ${currentMember.name} — modelo recalibrado`,
+            predictedReason: tr(`${currentMember.name} marcó que se acabó`, `${currentMember.name} marked it as finished`),
           },
         ]);
       }
@@ -1284,7 +1370,10 @@ export function HouseholdWorkspace({
       const n = pushNotification({
         type: 'restock_alert',
         title: `${canonicalName} marcado como Agotado`,
-        message: `${currentMember.name} indicó que ${canonicalName} se acabó. Se actualizó la predicción y se añadió a la Lista de Compras.`,
+        message: tr(
+          `${currentMember.name} indicó que ${canonicalName} se acabó. Se agregó a la lista.`,
+          `${currentMember.name} said ${canonicalName} ran out. It was added to the list.`
+        ),
       });
       persist((client) => insertNotification(client, householdId, n));
     }
@@ -1313,36 +1402,39 @@ export function HouseholdWorkspace({
 
   const lang = household.language;
   const cur = household.currency;
+  // Shared language: tr() in every child reads it during this same render
+  primeAppLanguage(lang);
+  useEffect(() => setAppLanguage(lang), [lang]);
 
   const navItems: {
     id: TabId;
     label: string;
     shortLabel: string;
     subtitle: string;
-    icon: typeof LayoutDashboard;
+    icon: typeof House;
     badge?: number;
   }[] = [
     {
       id: 'dashboard',
-      label: lang === 'es' ? 'Panel Principal' : 'Dashboard',
+      label: lang === 'es' ? 'Inicio' : 'Home',
       shortLabel: lang === 'es' ? 'Inicio' : 'Home',
-      subtitle: lang === 'es' ? 'Presupuesto, IA y compras' : 'Budget, AI & purchases',
-      icon: LayoutDashboard,
+      subtitle: lang === 'es' ? 'Resumen del mes' : 'Monthly overview',
+      icon: House,
     },
     {
       id: 'shopping-list',
-      label: lang === 'es' ? 'Lista de Compras' : 'Shopping List',
+      label: lang === 'es' ? 'Lista' : 'List',
       shortLabel: lang === 'es' ? 'Lista' : 'List',
-      subtitle: lang === 'es' ? 'Compartida y autotachado' : 'Shared & auto-cross-off',
-      icon: ShoppingCart,
+      subtitle: lang === 'es' ? 'Lo que falta comprar' : 'What to buy',
+      icon: ListChecks,
       badge: pendingShoppingCount,
     },
     {
       id: 'restock-ai',
-      label: lang === 'es' ? 'Reposición IA' : 'Restock AI',
+      label: lang === 'es' ? 'Reposición' : 'Restock',
       shortLabel: lang === 'es' ? 'Reponer' : 'Restock',
-      subtitle: lang === 'es' ? 'Unidades base y consumo' : 'Base units & burn rate',
-      icon: Activity,
+      subtitle: lang === 'es' ? 'Qué se acaba pronto' : 'Running out soon',
+      icon: Sparkles,
       badge: predictions.filter((p) => p.estimatedDaysRemaining <= household.restockAlertDays)
         .length,
     },
@@ -1350,40 +1442,44 @@ export function HouseholdWorkspace({
       id: 'pantry',
       label: lang === 'es' ? 'Despensa' : 'Pantry',
       shortLabel: lang === 'es' ? 'Despensa' : 'Pantry',
-      subtitle: lang === 'es' ? 'Caducidad y existencias' : 'Expiry & stock tracker',
-      icon: Refrigerator,
+      subtitle: lang === 'es' ? 'Lo que hay en casa' : 'What you have',
+      icon: Package,
     },
     {
       id: 'analytics',
-      label: lang === 'es' ? 'Analíticas y Comercios' : 'Analytics & Stores',
+      label: lang === 'es' ? 'Gastos' : 'Spending',
       shortLabel: lang === 'es' ? 'Gastos' : 'Spend',
-      subtitle: lang === 'es' ? 'Precios, comercios y CSV' : 'Prices, stores & CSV',
+      subtitle: lang === 'es' ? 'Precios y tiendas' : 'Prices & stores',
       icon: BarChart3,
     },
     {
       id: 'household',
-      label: lang === 'es' ? 'Hogar y Saldos' : 'Household & Splits',
-      shortLabel: lang === 'es' ? 'Hogar' : 'Home',
-      subtitle: lang === 'es' ? 'Miembros, roles y saldos' : 'Members, roles & splits',
+      label: lang === 'es' ? 'Hogar' : 'Household',
+      shortLabel: lang === 'es' ? 'Hogar' : 'Household',
+      subtitle: lang === 'es' ? 'Miembros y saldos' : 'Members & balances',
       icon: Users,
     },
   ];
 
-  const activeNavMeta = navItems.find((n) => n.id === activeTab) || navItems[0];
+  const activeNavMeta =
+    activeTab === 'settings'
+      ? { label: lang === 'es' ? 'Ajustes' : 'Settings' }
+      : navItems.find((n) => n.id === activeTab) || navItems[0];
+  const restockBadge = navItems.find((n) => n.id === 'restock-ai')?.badge ?? 0;
 
   // Plain module state (no re-render): tells problem reports where the user is
   setReportScreenContext({
     screen: activeNavMeta.label,
     openPanel: editingPurchase
-      ? 'Editar factura'
+      ? 'Editar compra'
       : isScannerOpen
       ? 'Escáner de facturas'
       : inspectedPurchase
       ? 'Detalle de factura'
       : isAssistantOpen
       ? 'Asistente'
-      : isAccountOpen
-      ? 'Menú de cuenta'
+      : activeTab === 'settings' && settingsSection
+      ? `Ajustes: ${settingsSection}`
       : null,
     householdId: isCloud ? householdId : null,
     language: lang,
@@ -1398,10 +1494,44 @@ export function HouseholdWorkspace({
     Math.round((monthSpent / Math.max(1, household.monthlyBudget)) * 100)
   );
 
+  const handleUpdateMemberRole = (memberId: string, role: UserRole) => {
+    if (isCloud && !isAdmin) {
+      showToast(tr('Solo un administrador puede cambiar roles.', 'Only an admin can change roles.'));
+      return;
+    }
+    if (
+      isCloud &&
+      role === 'member' &&
+      household.members.filter((m) => m.role === 'admin').length <= 1 &&
+      household.members.find((m) => m.id === memberId)?.role === 'admin'
+    ) {
+      showToast(tr('El hogar necesita al menos un administrador.', 'The household needs at least one admin.'));
+      return;
+    }
+    setHousehold((prev) => ({
+      ...prev,
+      members: prev.members.map((m) => (m.id === memberId ? { ...m, role } : m)),
+    }));
+    persist((client) => updateMemberRole(client, householdId, memberId, role));
+  };
+
+  // Back button / swipe back: a settings section goes back to the list, any other tab goes to Inicio
+  useBackClose(activeTab !== 'dashboard', () => {
+    setActiveTab('dashboard');
+    setSettingsSection(null);
+  });
+  useBackClose(activeTab === 'settings' && settingsSection !== null, () => setSettingsSection(null));
+
   const selectTab = (tab: TabId) => {
     setActiveTab(tab);
+    setIsMoreOpen(false);
     setIsNotifOpen(false);
     document.getElementById('main-scroll')?.scrollTo({ top: 0 });
+  };
+
+  const openSettings = (section: SettingsSectionId | null = null) => {
+    setSettingsSection(section);
+    selectTab('settings');
   };
 
   // ------------------------------------------------------------------------
@@ -1413,7 +1543,7 @@ export function HouseholdWorkspace({
       <div className="h-dvh w-full flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <BrandMark className="w-12 h-12 rounded-2xl" />
         <div className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-          <Loader2 className="w-4 h-4 animate-spin" /> Cargando tu hogar…
+          <Loader2 className="w-4 h-4 animate-spin" /> {tr('Cargando tu hogar…', 'Loading your household…')}
         </div>
       </div>
     );
@@ -1424,20 +1554,20 @@ export function HouseholdWorkspace({
       <div className="h-dvh w-full flex items-center justify-center p-4 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <div className="liquid-glass rounded-2xl p-5 max-w-sm w-full space-y-3 text-center">
           <AlertTriangle className="w-8 h-8 mx-auto text-amber-500" />
-          <p className="text-base font-bold">No pudimos cargar tu hogar</p>
+          <p className="text-base font-bold">{tr('No pudimos cargar tu hogar', 'We could not load your household')}</p>
           <p className="text-sm text-[var(--text-muted)]">{loadError}</p>
           <div className="flex gap-2">
             <button
               onClick={onSignOut}
               className="flex-1 min-h-[44px] rounded-xl liquid-glass-subtle liquid-glass-interactive text-sm font-semibold"
             >
-              Cerrar sesión
+              {tr('Cerrar sesión', 'Sign out')}
             </button>
             <button
               onClick={() => void reload()}
               className="flex-1 min-h-[44px] rounded-xl liquid-lens-btn text-sm font-bold flex items-center justify-center gap-1.5"
             >
-              <RefreshCw className="w-4 h-4" /> Reintentar
+              <RefreshCw className="w-4 h-4" /> {tr('Reintentar', 'Retry')}
             </button>
           </div>
         </div>
@@ -1473,222 +1603,184 @@ export function HouseholdWorkspace({
     </span>
   );
 
+  const isMoreTab = activeTab === 'restock-ai' || activeTab === 'analytics' || activeTab === 'household' || activeTab === 'settings';
+  const mobileTabs: { id: TabId | 'scan' | 'more'; label: string; icon: typeof House; badge?: number }[] = [
+    { id: 'dashboard', label: lang === 'es' ? 'Inicio' : 'Home', icon: House },
+    { id: 'shopping-list', label: lang === 'es' ? 'Lista' : 'List', icon: ListChecks, badge: pendingShoppingCount },
+    { id: 'scan', label: lang === 'es' ? 'Escanear' : 'Scan', icon: ScanLine },
+    { id: 'pantry', label: lang === 'es' ? 'Despensa' : 'Pantry', icon: Package },
+    { id: 'more', label: lang === 'es' ? 'Más' : 'More', icon: LayoutGrid, badge: restockBadge || undefined },
+  ];
+  const todayLabel = new Date().toLocaleDateString(lang === 'es' ? 'es-CR' : 'en-US', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+
   return (
     <div className="h-dvh w-full overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* ====================================================================
-          Desktop Sidebar
+          Desktop sidebar
           ==================================================================== */}
-      <aside className="hidden lg:flex lg:w-60 shrink-0 flex-col justify-between border-r border-[var(--glass-border)] bg-[var(--bg-sidebar)] p-3 h-full select-none">
-        <div className="space-y-4">
+      <aside className="hidden lg:flex lg:w-64 xl:w-72 shrink-0 flex-col border-r border-[var(--glass-border)] bg-[var(--bg-sidebar)] px-4 py-5 h-full select-none">
+        <button onClick={() => selectTab('dashboard')} className="flex items-center gap-3 min-w-0 px-2 text-left">
+          <BrandMark className="w-10 h-10 rounded-xl" />
+          <div className="min-w-0">
+            <h1 className="text-base font-bold tracking-tight">Canastica</h1>
+            <p className="text-xs text-[var(--text-muted)] truncate">{household.name}</p>
+          </div>
+        </button>
+
+        <button
+          onClick={() => setIsScannerOpen(true)}
+          className="mt-6 h-11 rounded-xl bg-avocado-600 hover:bg-avocado-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition shadow-sm"
+        >
+          <ScanLine className="w-5 h-5" />
+          {lang === 'es' ? 'Escanear factura' : 'Scan receipt'}
+        </button>
+
+        <nav className="mt-6 space-y-1 flex-1 overflow-y-auto no-scrollbar" aria-label={tr('Secciones', 'Sections')}>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => selectTab(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`w-full h-10 px-3 rounded-lg flex items-center gap-3 text-sm font-medium transition ${
+                  isActive
+                    ? 'bg-avocado-100 text-avocado-800 dark:bg-avocado-500/15 dark:text-avocado-200'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--glass-bg-hover)]'
+                }`}
+              >
+                <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'nav-active-icon' : ''}`} />
+                <span className="flex-1 text-left truncate">{item.label}</span>
+                {item.badge ? (
+                  <span
+                    className={`min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center ${
+                      isActive ? 'bg-avocado-600 text-white' : 'bg-[var(--glass-bg-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="pt-4 space-y-3">
           <button
             onClick={() => selectTab('dashboard')}
-            className="flex items-center gap-2.5 min-w-0 px-1.5 pt-0.5 text-left"
+            className="w-full text-left rounded-xl bg-[var(--glass-bg-subtle)] p-3 space-y-2"
           >
-            <BrandMark className="w-9 h-9 rounded-xl" />
-            <div className="min-w-0">
-              <h1 className="text-sm font-extrabold tracking-tight">Canastica</h1>
-              <p className="text-xs text-[var(--text-muted)] truncate">{household.name}</p>
-            </div>
-          </button>
-
-          <button
-            onClick={() => setIsScannerOpen(true)}
-            className="w-full liquid-lens-btn py-2.5 px-3 rounded-xl text-sm font-bold flex items-center justify-center gap-2"
-          >
-            <Camera className="w-4 h-4" />
-            <span>{lang === 'es' ? 'Escanear factura' : 'Scan receipt'}</span>
-          </button>
-
-          <nav className="space-y-0.5">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => selectTab(item.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`w-full px-2.5 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition ${
-                    isActive
-                      ? 'bg-avocado-600/10 text-avocado-600 dark:bg-avocado-500/15 dark:text-avocado-400 font-bold'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--glass-bg-hover)] font-medium'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-avocado-600 dark:text-avocado-400' : 'text-[var(--text-muted)]'
-                      }`}
-                    />
-                    <span className="text-sm truncate">{item.label}</span>
-                  </div>
-                  {item.badge ? (
-                    <span
-                      className={`px-1.5 rounded-full text-[11px] font-bold shrink-0 ${
-                        isActive
-                          ? 'bg-avocado-600 text-white'
-                          : 'bg-slate-200 dark:bg-slate-800 text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="space-y-2.5 pt-3 border-t border-[var(--glass-border)]">
-          <div className="liquid-glass-subtle rounded-xl p-2.5 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[var(--text-secondary)]">
+              <span className="font-semibold text-[var(--text-secondary)] capitalize">
                 {lang === 'es' ? 'Presupuesto' : 'Budget'} {monthName(monthPrefix, lang, true)}
               </span>
-              <span className="font-bold text-avocado-600 dark:text-avocado-400">{monthPct}%</span>
+              <span className="font-bold text-avocado-700 dark:text-avocado-300">{monthPct}%</span>
             </div>
-            <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-avocado-600 transition-all duration-500"
-                style={{ width: `${monthPct}%` }}
-              />
+            <div className="w-full h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+              <div className="h-full rounded-full bg-avocado-600 transition-all duration-500 animate-grow-x" style={{ width: `${monthPct}%` }} />
             </div>
-            <div className="flex justify-between text-[11px] text-[var(--text-muted)] font-mono">
+            <div className="flex justify-between text-[11px] text-[var(--text-muted)] tabular-nums">
               <span>{formatCurrency(monthSpent, cur, true)}</span>
               <span>{formatCurrency(household.monthlyBudget, cur, true)}</span>
             </div>
-          </div>
-
+          </button>
           <button
-            onClick={() => setIsAccountOpen(true)}
-            className="w-full liquid-glass-subtle liquid-glass-interactive p-2 rounded-xl flex items-center gap-2 text-left"
+            onClick={() => openSettings()}
+            aria-current={activeTab === 'settings' ? 'page' : undefined}
+            className={`w-full flex items-center gap-3 p-2 rounded-xl text-left transition ${
+              activeTab === 'settings' ? 'bg-avocado-100 dark:bg-avocado-500/15' : 'hover:bg-[var(--glass-bg-hover)]'
+            }`}
           >
-            <Avatar
-              name={currentMember.name}
-              src={currentMember.avatarUrl}
-              color={currentMember.accentColor}
-              className="w-8 h-8"
-            />
-            <div className="min-w-0">
-              <span className="text-sm font-bold block truncate">{currentMember.name}</span>
-              <span className="text-[11px] text-avocado-600 dark:text-avocado-400 font-semibold block">
-                {currentMember.role === 'admin' ? 'Admin' : 'Miembro'}
-              </span>
-            </div>
+            <Avatar name={currentMember.name} src={currentMember.avatarUrl} color={currentMember.accentColor} className="w-9 h-9" />
+            <span className="flex-1 min-w-0">
+              <span className="text-sm font-semibold block truncate">{currentMember.name}</span>
+              <span className="text-xs text-[var(--text-muted)]">{lang === 'es' ? 'Ajustes' : 'Settings'}</span>
+            </span>
+            <Settings className="w-4 h-4 text-[var(--text-muted)]" />
           </button>
         </div>
       </aside>
 
       {/* ====================================================================
-          Main Column
+          Main column (the only scroll area)
           ==================================================================== */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        <header className="shrink-0 z-30 border-b border-[var(--glass-border)] bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top)]">
-          <div className="h-14 px-3 sm:px-4 lg:px-5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <BrandMark className="lg:hidden w-8 h-8 rounded-lg" />
-              <div className="min-w-0">
-                <h2 className="text-base font-bold tracking-tight truncate leading-tight">
-                  {activeNavMeta.label}
-                </h2>
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="lg:hidden text-xs text-[var(--text-muted)] truncate">
-                    {household.name}
-                  </span>
-                  <span className="hidden lg:inline text-xs text-[var(--text-muted)] truncate">
-                    {activeNavMeta.subtitle}
-                  </span>
-                  <span className="hidden sm:inline-flex">{syncBadge}</span>
-                </div>
-              </div>
+        <header className="shrink-0 z-30 bg-[var(--bg-canvas)] pt-[env(safe-area-inset-top)] border-b border-[var(--glass-border)] lg:border-b-0">
+          <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8 xl:px-10 h-16 lg:h-20 flex items-center gap-3">
+            <BrandMark className="lg:hidden w-9 h-9 rounded-xl" />
+            <div className="min-w-0 flex-1">
+              <p className="hidden lg:block text-sm text-[var(--text-muted)] first-letter:uppercase">{todayLabel}</p>
+              <h2 className="text-lg lg:text-2xl font-bold tracking-tight truncate leading-tight">{activeNavMeta.label}</h2>
+              <p className="lg:hidden text-xs text-[var(--text-muted)] truncate">{household.name}</p>
             </div>
 
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              {/* Quick display toggles on larger screens; on phones they live in the account sheet */}
-              <div className="hidden md:flex items-center gap-1.5">
-                <button
-                  onClick={() => updatePrefs({ currency: cur === 'CRC' ? 'USD' : 'CRC' })}
-                  className="liquid-glass-subtle liquid-glass-interactive h-9 px-2.5 rounded-lg text-xs font-bold text-avocado-600 dark:text-avocado-400"
-                  title="Alternar moneda"
-                >
-                  {cur === 'CRC' ? '₡ CRC' : '$ USD'}
-                </button>
-                <button
-                  onClick={() => updatePrefs({ language: lang === 'es' ? 'en' : 'es' })}
-                  className="liquid-glass-subtle liquid-glass-interactive h-9 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1"
-                  title="Cambiar idioma"
-                >
-                  <Globe className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                  <span className="uppercase">{lang}</span>
-                </button>
-                <button
-                  onClick={onToggleTheme}
-                  className="liquid-glass-subtle liquid-glass-interactive w-9 h-9 rounded-lg flex items-center justify-center"
-                  aria-label={theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
-                >
-                  {theme === 'light' ? (
-                    <Moon className="w-4 h-4 text-slate-700" />
-                  ) : (
-                    <Sun className="w-4 h-4 text-amber-400" />
-                  )}
-                </button>
-              </div>
-
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <span className="hidden md:inline-flex">{syncBadge}</span>
               <button
                 onClick={() => setIsAssistantOpen(true)}
-                className="liquid-glass-subtle liquid-glass-interactive h-10 sm:h-9 min-w-10 sm:min-w-9 px-2.5 rounded-xl sm:rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 text-avocado-600 dark:text-avocado-400"
-                aria-label="Abrir asistente IA"
+                className="h-10 min-w-10 px-2.5 rounded-xl bg-[var(--bg-primary)] border border-[var(--glass-border)] hover:bg-[var(--glass-bg-hover)] text-sm font-semibold flex items-center justify-center gap-1.5 text-avocado-700 dark:text-avocado-300"
+                aria-label={tr('Abrir asistente', 'Open assistant')}
               >
-                <Bot className="w-4 h-4" />
-                <span className="hidden md:inline">{lang === 'es' ? 'Asistente' : 'Assistant'}</span>
+                <Bot className="w-5 h-5" />
+                <span className="hidden xl:inline">{lang === 'es' ? 'Asistente' : 'Assistant'}</span>
               </button>
-
+              <button
+                onClick={() => openReportProblem()}
+                className="h-10 min-w-10 px-2.5 rounded-xl bg-[var(--bg-primary)] border border-[var(--glass-border)] hover:bg-[var(--glass-bg-hover)] text-sm font-semibold flex items-center justify-center gap-1.5 text-coral-500"
+                aria-label={lang === 'es' ? 'Reportar un problema' : 'Report a problem'}
+                title={lang === 'es' ? 'Reportar un problema' : 'Report a problem'}
+              >
+                <MessageSquareWarning className="w-5 h-5" />
+                <span className="hidden xl:inline">{lang === 'es' ? 'Reportar' : 'Report'}</span>
+              </button>
+              <button
+                onClick={onToggleTheme}
+                className="hidden sm:flex w-10 h-10 rounded-xl bg-[var(--bg-primary)] border border-[var(--glass-border)] hover:bg-[var(--glass-bg-hover)] items-center justify-center"
+                aria-label={theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
+              >
+                {theme === 'light' ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5 text-amber-300" />}
+              </button>
               <div className="relative">
                 <button
                   onClick={handleOpenNotifications}
-                  className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg liquid-glass-subtle liquid-glass-interactive relative flex items-center justify-center"
-                  aria-label="Notificaciones"
+                  className="w-10 h-10 rounded-xl bg-[var(--bg-primary)] border border-[var(--glass-border)] hover:bg-[var(--glass-bg-hover)] relative flex items-center justify-center"
+                  aria-label={tr('Notificaciones', 'Notifications')}
                   aria-expanded={isNotifOpen}
                 >
-                  <Bell className="w-4 h-4" />
+                  <Bell className={`w-5 h-5 ${unreadNotifCount > 0 ? 'animate-wiggle' : ''}`} />
                   {unreadNotifCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    <span className="animate-pop-in absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-coral-500 text-white text-[10px] font-bold flex items-center justify-center">
                       {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
                     </span>
                   )}
                 </button>
-
                 {isNotifOpen && (
                   <>
-                    <div
-                      className="fixed inset-0 z-40 bg-slate-900/20 sm:bg-transparent"
-                      onClick={() => setIsNotifOpen(false)}
-                    />
-                    <div className="fixed left-2 right-2 top-[calc(env(safe-area-inset-top)+60px)] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96 liquid-glass-elevated rounded-2xl p-3 space-y-2 z-50 animate-spring-in">
-                      <div className="flex items-center justify-between border-b border-[var(--glass-border)] pb-2">
-                        <span className="text-sm font-bold">Notificaciones</span>
+                    <div className="fixed inset-0 z-40 bg-black/20 sm:bg-transparent" onClick={() => setIsNotifOpen(false)} />
+                    <div className="fixed left-3 right-3 top-[calc(env(safe-area-inset-top)+68px)] sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96 card shadow-xl p-3 space-y-2 z-50 animate-spring-in max-h-[70dvh] flex flex-col">
+                      <div className="flex items-center justify-between pb-1 shrink-0">
+                        <span className="text-sm font-bold px-1">{tr('Notificaciones', 'Notifications')}</span>
                         <button
                           onClick={() => setIsNotifOpen(false)}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                          aria-label="Cerrar"
+                          className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--glass-bg-hover)]"
+                          aria-label={tr('Cerrar', 'Close')}
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </div>
-                      <div className="space-y-1.5 max-h-[60vh] overflow-y-auto no-scrollbar">
+                      <div className="space-y-1.5 overflow-y-auto overscroll-contain stagger">
                         {notifications.length === 0 && (
-                          <p className="text-sm text-[var(--text-muted)] text-center py-6">
-                            No tienes notificaciones.
-                          </p>
+                          <p className="text-sm text-[var(--text-muted)] text-center py-6">{tr('No tienes notificaciones.', 'No notifications.')}</p>
                         )}
                         {notifications.map((n) => (
-                          <div key={n.id} className="liquid-glass-subtle rounded-xl p-3 space-y-0.5">
-                            <div className="font-bold text-avocado-600 dark:text-avocado-400 text-sm">
-                              {n.title}
-                            </div>
-                            <p className="text-sm text-[var(--text-secondary)] leading-snug">
-                              {n.message}
-                            </p>
+                          <div key={n.id} className="rounded-xl bg-[var(--glass-bg-subtle)] p-3 space-y-0.5">
+                            <div className="font-semibold text-avocado-700 dark:text-avocado-300 text-sm">{n.title}</div>
+                            <p className="text-sm text-[var(--text-secondary)] leading-snug">{n.message}</p>
                           </div>
                         ))}
                       </div>
@@ -1696,18 +1788,12 @@ export function HouseholdWorkspace({
                   </>
                 )}
               </div>
-
               <button
-                onClick={() => setIsAccountOpen(true)}
-                className="lg:hidden w-10 h-10 rounded-xl flex items-center justify-center"
-                aria-label="Cuenta y ajustes"
+                onClick={() => openSettings()}
+                className="lg:hidden w-10 h-10 rounded-full flex items-center justify-center"
+                aria-label={tr('Ajustes', 'Settings')}
               >
-                <Avatar
-                  name={currentMember.name}
-                  src={currentMember.avatarUrl}
-                  color={currentMember.accentColor}
-                  className="w-8 h-8"
-                />
+                <Avatar name={currentMember.name} src={currentMember.avatarUrl} color={currentMember.accentColor} className="w-9 h-9" />
               </button>
             </div>
           </div>
@@ -1715,26 +1801,35 @@ export function HouseholdWorkspace({
 
         <main
           id="main-scroll"
-          className="flex-1 w-full overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4 pb-[calc(env(safe-area-inset-bottom)+150px)] lg:pb-6"
+          className="flex-1 w-full overflow-y-auto overflow-x-hidden overscroll-contain pb-[calc(env(safe-area-inset-bottom)+112px)] lg:pb-10"
         >
-          <div className="w-full max-w-7xl mx-auto">
+          <div key={activeTab} className="mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8 xl:px-10 pt-4 lg:pt-2 animate-page-in">
             {(queuedPending > 0 || queuedReady.length > 0) && (
               <div className="mb-3 liquid-glass rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 border border-amber-500/30">
                 <span className="text-xs font-semibold">
                   {queuedReady.length > 0
-                    ? `${queuedReady.length} ${queuedReady.length === 1 ? 'factura lista' : 'facturas listas'} para revisar`
-                    : `${queuedPending} en cola esperando a la IA`}
+                    ? tr(
+                        `${queuedReady.length} ${queuedReady.length === 1 ? 'factura lista' : 'facturas listas'} para revisar`,
+                        `${queuedReady.length} ${queuedReady.length === 1 ? 'receipt' : 'receipts'} ready to review`
+                      )
+                    : tr(`${queuedPending} en cola esperando a la IA`, `${queuedPending} queued, waiting for the AI`)}
                   {queuedReady.length > 0 && queuedPending > 0 && (
-                    <span className="text-[var(--text-muted)] font-normal"> · {queuedPending} en espera</span>
+                    <span className="text-[var(--text-muted)] font-normal"> · {queuedPending} {tr('en espera', 'waiting')}</span>
                   )}
                 </span>
                 <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setIsQueueOpen(true)}
+                    className="px-3 py-1 rounded-lg text-xs font-bold liquid-glass-subtle liquid-glass-interactive"
+                  >
+                    {tr('Ver cola', 'View queue')}
+                  </button>
                   {queuedReady.length > 0 && (
                     <button
-                      onClick={openQueuedReview}
+                      onClick={() => openQueuedReview()}
                       className="liquid-lens-btn px-3 py-1 rounded-lg text-xs font-bold"
                     >
-                      Revisar
+                      {tr('Revisar', 'Review')}
                     </button>
                   )}
                   {queuedReady.length > 0 && (
@@ -1742,7 +1837,7 @@ export function HouseholdWorkspace({
                       onClick={() => removeAiQueueEntry(queuedReady[0].id)}
                       className="text-[11px] text-rose-600 dark:text-rose-400 font-bold hover:underline"
                     >
-                      Descartar
+                      {tr('Descartar', 'Discard')}
                     </button>
                   )}
                 </div>
@@ -1756,7 +1851,7 @@ export function HouseholdWorkspace({
                 onReview={(inv) => void handleReviewInbound(inv)}
                 onOpenFile={(f, d) => void handleOpenInboundFile(f, d)}
                 onDiscard={handleDiscardInbound}
-                onOpenSettings={() => setIsEmailInvoicesOpen(true)}
+                onOpenSettings={() => openSettings('facturas')}
               />
             )}
             {activeTab === 'dashboard' && (
@@ -1781,7 +1876,7 @@ export function HouseholdWorkspace({
                     await mutePriceAlerts(client, householdId, currentMemberId, alert.canonicalName);
                     await markPriceAlertsSeen(client, ids);
                   });
-                  showToast(`No avisaremos más de ${alert.productName}`, 'success');
+                  showToast(tr(`No avisaremos más de ${alert.productName}`, `No more alerts for ${alert.productName}`), 'success');
                 }}
                 onChangeThreshold={(pct) => updateSettings({ priceAlertThreshold: pct })}
               />
@@ -1795,11 +1890,17 @@ export function HouseholdWorkspace({
                 onRestockFeedback={(canonicalName, fb) => handleRestockFeedback(canonicalName, fb)}
                 onInspectPurchase={(p) => setInspectedPurchase(p)}
                 onOpenScanner={() => setIsScannerOpen(true)}
-                onNavigateTab={(tab) => selectTab(tab as TabId)}
+                onNavigateTab={(tab) => {
+                  setAnalyticsSubTab(tab === 'purchases' ? 'purchases' : 'overview');
+                  selectTab((tab === 'purchases' ? 'analytics' : tab) as TabId);
+                }}
                 onOpenAssistantWithPrompt={(prompt) => {
                   setAssistantInitialPrompt(prompt);
                   setIsAssistantOpen(true);
                 }}
+                onOpenSupermarketMode={() => setIsSupermarketMode(true)}
+                pendingListCount={pendingShoppingCount}
+                priceAlertCount={priceAlerts.filter((a) => !a.seen).length}
               />
             )}
 
@@ -1818,10 +1919,6 @@ export function HouseholdWorkspace({
                 onClearChecked={handleClearChecked}
                 onUndoAutoCrossOff={handleUndoAutoCrossOff}
                 onOpenScanner={() => setIsScannerOpen(true)}
-                onImportText={(text) => {
-                  setPendingSharedText(text);
-                  setSharedText(text);
-                }}
                 onOpenSupermarketMode={() => setIsSupermarketMode(true)}
                 onShareList={isCloud ? () => setIsShareListOpen(true) : undefined}
               />
@@ -1854,6 +1951,10 @@ export function HouseholdWorkspace({
                 purchases={purchases}
                 onCreateSupermarket={handleCreateSupermarket}
                 onDeleteSupermarket={handleDeleteSupermarket}
+                sb={isCloud ? sb : null}
+                onToast={showToast}
+                onInspectPurchase={(p) => setInspectedPurchase(p)}
+                initialSubTab={analyticsSubTab}
               />
             )}
 
@@ -1866,27 +1967,8 @@ export function HouseholdWorkspace({
                 purchases={purchases}
                 settlements={settlements}
                 onSwitchCurrentMember={(id) => setCurrentMemberId(id)}
-                onUpdateMonthlyBudget={(newBudget) => updateSettings({ monthlyBudget: newBudget })}
-                onUpdateMemberRole={(memberId, role: UserRole) => {
-                  if (isCloud && !isAdmin) {
-                    showToast('Solo un administrador puede cambiar roles.');
-                    return;
-                  }
-                  if (
-                    isCloud &&
-                    role === 'member' &&
-                    household.members.filter((m) => m.role === 'admin').length <= 1 &&
-                    household.members.find((m) => m.id === memberId)?.role === 'admin'
-                  ) {
-                    showToast('El hogar necesita al menos un administrador.');
-                    return;
-                  }
-                  setHousehold((prev) => ({
-                    ...prev,
-                    members: prev.members.map((m) => (m.id === memberId ? { ...m, role } : m)),
-                  }));
-                  persist((client) => updateMemberRole(client, householdId, memberId, role));
-                }}
+                onOpenSettings={() => openSettings('hogar')}
+                onUpdateMemberRole={handleUpdateMemberRole}
                 onAddMember={(name, email) =>
                   setHousehold((prev) => ({
                     ...prev,
@@ -1929,7 +2011,7 @@ export function HouseholdWorkspace({
                     fromMemberId,
                     toMemberId,
                     amount,
-                    note: details.note || 'Liquidación registrada en Canastica',
+                    note: details.note || tr('Liquidación registrada en Canastica', 'Payment recorded in Canastica'),
                     settledAt: new Date().toISOString(),
                   };
                   setSettlements((prev) => [settlement, ...prev]);
@@ -1945,52 +2027,107 @@ export function HouseholdWorkspace({
                     }
                     void notifySettlementByEmail(settlement.id);
                   });
-                  if (isCloud) showToast('Liquidación registrada. Le avisaremos por correo.', 'success');
+                  if (isCloud) showToast(tr('Liquidación registrada. Le avisaremos por correo.', 'Payment recorded. We will let them know by email.'), 'success');
                 }}
+              />
+            )}
+            {activeTab === 'settings' && (
+              <SettingsView
+                mode={isCloud ? 'cloud' : 'demo'}
+                household={household}
+                householdId={householdId}
+                member={currentMember}
+                isAdmin={isAdmin}
+                memberships={memberships}
+                purchases={purchases}
+                themePref={themePref}
+                syncBadge={syncBadge}
+                defaultPriceAlertThreshold={DEFAULT_PRICE_ALERT_THRESHOLD}
+                section={settingsSection}
+                onSectionChange={(s) => {
+                  setSettingsSection(s);
+                  document.getElementById('main-scroll')?.scrollTo({ top: 0 });
+                }}
+                onSetThemePref={onSetThemePref}
+                onChangeCurrency={(c) => updatePrefs({ currency: c })}
+                onChangeLanguage={(l) => updatePrefs({ language: l })}
+                onUpdateSettings={updateSettings}
+                onUpdateMemberRole={handleUpdateMemberRole}
+                onCreateSupermarket={handleCreateSupermarket}
+                onDeleteSupermarket={handleDeleteSupermarket}
+                onSwitchHousehold={onSwitchHousehold}
+                onSwitchDemoMember={
+                  isCloud
+                    ? undefined
+                    : () => {
+                        const idx = household.members.findIndex((m) => m.id === demoMemberId);
+                        const next = household.members[(idx + 1) % household.members.length];
+                        if (next) setCurrentMemberId(next.id);
+                      }
+                }
+                onResetDemoData={() => {
+                  handleResetDemoData();
+                  showToast(tr('Datos de ejemplo restablecidos', 'Sample data reset'), 'success');
+                }}
+                onSignOut={onSignOut}
+                onExitDemo={onExitDemo}
+                emailInvoices={
+                  isCloud && INBOUND_DOMAIN && sb ? (
+                    <EmailInvoicesSettings
+                      sb={sb}
+                      userId={userId}
+                      householdId={householdId}
+                      householdName={household.name}
+                      confirmation={inboundInvoices.find((i) => i.status === 'confirmation' && i.confirmationCode) ?? null}
+                      onToast={showToast}
+                      onMailboxChange={setInvoiceMailbox}
+                    />
+                  ) : undefined
+                }
+                onGoToHousehold={() => selectTab('household')}
+                sb={sb}
+                userId={userId}
+                onToast={showToast}
               />
             )}
           </div>
         </main>
       </div>
 
-      {/* Mobile Floating Scan Button (sits above the tab bar) */}
-      <button
-        onClick={() => setIsScannerOpen(true)}
-        className="lg:hidden fixed right-4 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-40 liquid-lens-btn h-12 pl-4 pr-5 rounded-full text-white font-bold text-sm flex items-center gap-2 shadow-lg shadow-avocado-600/30"
-        aria-label={lang === 'es' ? 'Escanear factura' : 'Scan receipt'}
-      >
-        <Camera className="w-5 h-5" />
-        <span>{lang === 'es' ? 'Escanear' : 'Scan'}</span>
-      </button>
-
-      {/* Mobile Bottom Tab Bar */}
+      {/* ====================================================================
+          Mobile bottom bar: 4 sections + scan in the middle
+          ==================================================================== */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--glass-border)] liquid-glass-elevated rounded-none pb-[env(safe-area-inset-bottom)]"
-        aria-label="Secciones"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--bg-primary)]/95 backdrop-blur border-t border-[var(--glass-border)] pb-[env(safe-area-inset-bottom)]"
+        aria-label={tr('Secciones', 'Sections')}
       >
-        <div className="flex items-stretch justify-around max-w-xl mx-auto px-1">
-          {navItems.map((item) => {
+        <div className="grid grid-cols-5 h-16 max-w-xl mx-auto">
+          {mobileTabs.map((item) => {
             const Icon = item.icon;
-            const isActive = activeTab === item.id;
+            if (item.id === 'scan') {
+              return (
+                <button key="scan" onClick={() => setIsScannerOpen(true)} className="flex items-start justify-center" aria-label={item.label}>
+                  <span className="-mt-6 w-14 h-14 rounded-2xl bg-avocado-600 text-white flex items-center justify-center shadow-lg shadow-avocado-700/30 ring-4 ring-[var(--bg-canvas)] active:scale-95 transition">
+                    <Icon className="w-6 h-6" />
+                  </span>
+                </button>
+              );
+            }
+            const isActive = item.id === 'more' ? isMoreTab || isMoreOpen : activeTab === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => selectTab(item.id)}
+                onClick={() => (item.id === 'more' ? setIsMoreOpen(true) : selectTab(item.id as TabId))}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex-1 min-w-0 h-16 flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition relative ${
-                  isActive ? 'text-avocado-600 dark:text-avocado-400' : 'text-[var(--text-muted)]'
+                className={`relative flex flex-col items-center justify-center gap-1 text-[11px] transition ${
+                  isActive ? 'text-avocado-700 dark:text-avocado-300 font-semibold' : 'text-[var(--text-muted)] font-medium'
                 }`}
               >
-                <span
-                  className={`flex items-center justify-center w-12 h-7 rounded-full transition ${
-                    isActive ? 'bg-avocado-600/12 dark:bg-avocado-500/20' : ''
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                </span>
-                <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
+                {isActive && <span className="nav-active-bar" aria-hidden="true" />}
+                <Icon className={`w-6 h-6 ${isActive ? 'nav-active-icon' : ''}`} />
+                <span className="truncate max-w-full px-0.5">{item.label}</span>
                 {item.badge ? (
-                  <span className="absolute top-1.5 left-1/2 ml-2 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  <span className="absolute top-1.5 left-1/2 ml-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-coral-500 text-white text-[10px] font-bold flex items-center justify-center">
                     {item.badge > 9 ? '9+' : item.badge}
                   </span>
                 ) : null}
@@ -2000,11 +2137,71 @@ export function HouseholdWorkspace({
         </div>
       </nav>
 
+      {isMoreOpen && (
+        <Sheet onClose={() => setIsMoreOpen(false)} title={lang === 'es' ? 'Más secciones' : 'More'} size="sm">
+          <div className="grid grid-cols-2 gap-3 stagger">
+            {navItems
+              .filter((n) => n.id === 'restock-ai' || n.id === 'analytics' || n.id === 'household')
+              .map((n) => {
+                const Icon = n.icon;
+                return (
+                  <button
+                    key={n.id}
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      selectTab(n.id);
+                    }}
+                    className={`card p-4 text-left min-h-[104px] flex flex-col justify-between transition ${
+                      activeTab === n.id ? 'ring-2 ring-avocado-500' : 'hover:bg-[var(--glass-bg-hover)]'
+                    }`}
+                  >
+                    <span className="flex items-center justify-between">
+                      <Icon className="w-6 h-6 text-avocado-600 dark:text-avocado-400" />
+                      {n.badge ? (
+                        <span className="min-w-5 h-5 px-1.5 rounded-full bg-coral-500 text-white text-[11px] font-bold flex items-center justify-center">
+                          {n.badge}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="text-[15px] font-semibold leading-tight">{n.label}</span>
+                  </button>
+                );
+              })}
+            {[
+              { key: 'settings', label: lang === 'es' ? 'Ajustes' : 'Settings', icon: Settings, run: () => openSettings(), active: activeTab === 'settings' },
+              { key: 'market', label: lang === 'es' ? 'Modo súper' : 'Store mode', icon: ShoppingCart, run: () => setIsSupermarketMode(true), active: false },
+              { key: 'assistant', label: lang === 'es' ? 'Asistente' : 'Assistant', icon: Bot, run: () => setIsAssistantOpen(true), active: false },
+            ].map((a) => {
+              const Icon = a.icon;
+              return (
+                <button
+                  key={a.key}
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    a.run();
+                  }}
+                  className={`card p-4 text-left min-h-[104px] flex flex-col justify-between transition ${
+                    a.active ? 'ring-2 ring-avocado-500' : 'hover:bg-[var(--glass-bg-hover)]'
+                  }`}
+                >
+                  <Icon className="w-6 h-6 text-avocado-600 dark:text-avocado-400" />
+                  <span className="text-[15px] font-semibold leading-tight">{a.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-4 flex items-center justify-between rounded-xl bg-[var(--glass-bg-subtle)] px-3 py-2.5">
+            <span className="text-sm text-[var(--text-secondary)]">{lang === 'es' ? 'Estado' : 'Status'}</span>
+            {syncBadge}
+          </div>
+        </Sheet>
+      )}
+
       {/* Toast */}
       {toast && (
         <div
           role={toast.kind === 'error' ? 'alert' : 'status'}
-          className="fixed z-[70] left-3 right-3 sm:left-auto sm:right-5 sm:w-96 top-[calc(env(safe-area-inset-top)+64px)] animate-spring-in"
+          className="fixed z-[70] left-3 right-3 sm:left-auto sm:right-5 sm:w-96 top-[calc(env(safe-area-inset-top)+64px)] animate-toast-in"
         >
           <div
             className={`rounded-2xl px-4 py-3 text-sm font-semibold flex items-start gap-2.5 shadow-xl ${
@@ -2019,7 +2216,7 @@ export function HouseholdWorkspace({
               <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
             )}
             <span className="flex-1">{toast.text}</span>
-            <button onClick={() => setToast(null)} aria-label="Cerrar" className="-mr-1">
+            <button onClick={() => setToast(null)} aria-label={tr('Cerrar', 'Close')} className="-mr-1">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -2056,6 +2253,7 @@ export function HouseholdWorkspace({
         purchaseHistory={purchases}
         onCreateSupermarket={handleCreateSupermarket}
         onSavePurchase={handleSavePurchase}
+        isInvoiceRegistered={isCloud && sb ? (clave) => invoiceAlreadyRegistered(sb, householdId, clave) : undefined}
       />
 
       <ReceiptDetailModal
@@ -2069,7 +2267,7 @@ export function HouseholdWorkspace({
         }}
         onDelete={handleDeletePurchase}
         invoiceFiles={inspectedInbound ? inboundFiles(inspectedInbound) : undefined}
-        onOpenInvoiceFile={(f, d) => void handleOpenInboundFile(f, d)}
+        getInvoiceFileUrl={(f) => (sb ? inboundFileUrl(sb, f.path) : Promise.resolve(null))}
       />
 
       <AIAssistantDrawer
@@ -2083,19 +2281,6 @@ export function HouseholdWorkspace({
         pantry={pantry}
         predictions={predictions}
       />
-
-      {isEmailInvoicesOpen && sb && (
-        <EmailInvoicesSheet
-          sb={sb}
-          userId={userId}
-          householdId={householdId}
-          householdName={household.name}
-          confirmation={inboundInvoices.find((i) => i.status === 'confirmation' && i.confirmationCode) ?? null}
-          onToast={showToast}
-          onMailboxChange={setInvoiceMailbox}
-          onClose={() => setIsEmailInvoicesOpen(false)}
-        />
-      )}
 
       {isShareListOpen && sb && (
         <ShareListSheet
@@ -2122,71 +2307,18 @@ export function HouseholdWorkspace({
         />
       )}
 
-      {sharedText && !isLoading && (
-        <ShareImportSheet
-          text={sharedText}
-          household={household}
-          householdId={householdId}
-          memberships={memberships}
-          existingItems={shoppingList}
-          onAdd={(items) => {
-            handleAddShoppingItems(items);
-            setPendingSharedText(null);
-            setSharedText(null);
-            selectTab('shopping-list');
-            showToast(`${items.length} ${items.length === 1 ? 'producto agregado' : 'productos agregados'} a la lista`, 'success');
-          }}
-          onSwitchHousehold={(id) => {
-            // The text stays in sessionStorage; the other household's workspace reopens this sheet
-            if (id !== householdId) onSwitchHousehold(id);
-          }}
-          onClose={() => {
-            setPendingSharedText(null);
-            setSharedText(null);
-          }}
+
+      {isQueueOpen && (
+        <AiQueueSheet
+          entries={myQueue}
+          onReview={(e) => openQueuedReview(e)}
+          onRetry={retryQueueEntry}
+          onManual={enterQueuedManually}
+          onClose={() => setIsQueueOpen(false)}
         />
       )}
 
-      <AccountSheet
-        isOpen={isAccountOpen}
-        onClose={() => setIsAccountOpen(false)}
-        mode={isCloud ? 'cloud' : 'demo'}
-        member={currentMember}
-        householdName={household.name}
-        householdId={householdId}
-        memberships={memberships}
-        currency={cur}
-        language={lang}
-        theme={theme}
-        syncBadge={syncBadge}
-        onChangeCurrency={(c) => updatePrefs({ currency: c })}
-        onChangeLanguage={(l) => updatePrefs({ language: l })}
-        onToggleTheme={onToggleTheme}
-        onSwitchHousehold={onSwitchHousehold}
-        onSwitchDemoMember={
-          isCloud
-            ? undefined
-            : () => {
-                const idx = household.members.findIndex((m) => m.id === demoMemberId);
-                const next = household.members[(idx + 1) % household.members.length];
-                if (next) setCurrentMemberId(next.id);
-              }
-        }
-        onResetDemoData={handleResetDemoData}
-        onSignOut={onSignOut}
-        onExitDemo={onExitDemo}
-        sb={sb}
-        userId={userId}
-        onToast={showToast}
-        onOpenEmailInvoices={
-          isCloud && INBOUND_DOMAIN
-            ? () => {
-                setIsAccountOpen(false);
-                setIsEmailInvoicesOpen(true);
-              }
-            : undefined
-        }
-      />
+      <FileViewerRoot />
     </div>
   );
 }

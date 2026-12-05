@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { tr } from '../lib/i18n';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Loader2, Mail, Newspaper } from 'lucide-react';
+import { Button, Field, Segmented, SwitchRow } from './ui/Form';
 
 type Frequency = 'weekly' | 'monthly' | 'none';
 
@@ -11,10 +13,10 @@ interface SummarySettingsProps {
   onToast: (text: string, kind?: 'error' | 'success') => void;
 }
 
-const OPTIONS: { value: Frequency; label: string }[] = [
-  { value: 'weekly', label: 'Semanal' },
-  { value: 'monthly', label: 'Mensual' },
-  { value: 'none', label: 'Ninguno' },
+const options = (): { value: Frequency; label: string }[] => [
+  { value: 'weekly', label: tr('Semanal', 'Weekly') },
+  { value: 'monthly', label: tr('Mensual', 'Monthly') },
+  { value: 'none', label: tr('Ninguno', 'None') },
 ];
 
 /** Weekly / monthly summary: how often and whether it also comes by email (push uses the notification switches). */
@@ -46,7 +48,7 @@ export const SummarySettings: React.FC<SummarySettingsProps> = ({ sb, userId, ho
   const save = (patch: { summary_frequency?: Frequency; summary_email?: boolean }) => {
     sb.from('notification_preferences')
       .upsert({ user_id: userId, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
-      .then(({ error }) => error && onToast('No se guardó la preferencia del resumen.'));
+      .then(({ error }) => error && onToast(tr('No se guardó la preferencia del resumen.', 'The summary preference was not saved.')));
   };
 
   const sendTest = async () => {
@@ -59,56 +61,46 @@ export const SummarySettings: React.FC<SummarySettingsProps> = ({ sb, userId, ho
       const sent = Number(data?.emails ?? 0) + Number(data?.pushes ?? 0);
       onToast(sent > 0 ? 'Te enviamos un resumen de prueba' : 'No se pudo enviar: revisa correo y notificaciones', sent > 0 ? 'success' : 'error');
     } catch {
-      onToast('No se pudo generar el resumen.');
+      onToast(tr('No se pudo generar el resumen.', 'The summary could not be created.'));
     } finally {
       setSending(false);
     }
   };
 
   return (
-    <div className="space-y-1.5 pt-1 border-t border-[var(--glass-border)]">
-      <p className="text-xs font-semibold text-[var(--text-muted)] flex items-center gap-1.5 pt-1">
-        <Newspaper className="w-3.5 h-3.5" /> Resumen del hogar
-      </p>
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl liquid-glass-subtle">
-        {OPTIONS.map((o) => (
-          <button
-            key={o.value}
+    <div className="space-y-4">
+      <Field label={tr('¿Cada cuánto quieres el resumen?', 'How often do you want the summary?')}>
+        {() => (
+          <Segmented
+            aria-label={tr('Frecuencia del resumen', 'Summary frequency')}
+            value={frequency}
             disabled={!loaded}
-            onClick={() => {
-              setFrequency(o.value);
-              save({ summary_frequency: o.value });
+            onChange={(v) => {
+              setFrequency(v);
+              save({ summary_frequency: v });
             }}
-            aria-pressed={frequency === o.value}
-            className={`min-h-[40px] rounded-lg text-sm font-bold transition ${
-              frequency === o.value ? 'liquid-lens-btn' : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+            options={options()}
+          />
+        )}
+      </Field>
       {frequency !== 'none' && (
         <>
-          <label className="flex items-center gap-2.5 min-h-[44px] px-1 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={byEmail}
-              onChange={(e) => {
-                setByEmail(e.target.checked);
-                save({ summary_email: e.target.checked });
-              }}
-              className="w-5 h-5 accent-[#4f7f27]"
-            />
-            <Mail className="w-4 h-4 text-[var(--text-muted)]" /> También por correo
-          </label>
-          <button
-            onClick={() => void sendTest()}
-            disabled={sending}
-            className="w-full min-h-[40px] text-xs font-semibold text-avocado-700 dark:text-avocado-400 text-left px-1 flex items-center gap-1.5"
-          >
-            {sending && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Enviarme un resumen de prueba
-          </button>
+          <SwitchRow
+            label={
+              <span className="inline-flex items-center gap-2">
+                <Mail className="w-4 h-4 text-[var(--text-muted)]" /> {tr('También por correo', 'Also by email')}
+              </span>
+            }
+            description={tr('Por notificación llega si las tienes activadas en este dispositivo.', 'As a notification if they are on for this device.')}
+            checked={byEmail}
+            onChange={(v) => {
+              setByEmail(v);
+              save({ summary_email: v });
+            }}
+          />
+          <Button variant="soft" size="sm" onClick={() => void sendTest()} disabled={sending}>
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Newspaper className="w-4 h-4" />} {tr('Enviarme un resumen de prueba', 'Send me a test summary')}
+          </Button>
         </>
       )}
     </div>

@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { getAppLanguage, tr } from '../lib/i18n';
+import { Select } from './ui/Select';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { Copy, Link2, Loader2, Power, Share2, X } from 'lucide-react';
+import { Copy, Link2, Loader2, Power, Share2 } from 'lucide-react';
+import { Sheet } from './ui/Sheet';
 import {
   createSharedLink,
   isLinkUsable,
@@ -26,12 +29,12 @@ interface ShareListSheetProps {
 type Perms = { canCheck: boolean; canAdd: boolean; canDelete: boolean };
 
 const PERM_LABELS: { key: keyof Perms; label: string }[] = [
-  { key: 'canCheck', label: 'Tachar productos' },
-  { key: 'canAdd', label: 'Añadir productos' },
-  { key: 'canDelete', label: 'Eliminar productos' },
+  { key: 'canCheck', label: tr('Tachar productos', 'Check off items') },
+  { key: 'canAdd', label: tr('Añadir productos', 'Add items') },
+  { key: 'canDelete', label: tr('Eliminar productos', 'Delete items') },
 ];
 
-const dateFormat = new Intl.DateTimeFormat('es-CR', { dateStyle: 'medium', timeStyle: 'short' });
+const dateFormat = () => new Intl.DateTimeFormat(getAppLanguage() === 'en' ? 'en-US' : 'es-CR', { dateStyle: 'medium', timeStyle: 'short' });
 
 function PermBoxes({ value, onChange, disabled }: { value: Perms; onChange: (p: Perms) => void; disabled?: boolean }) {
   return (
@@ -64,7 +67,7 @@ export const ShareListSheet: React.FC<ShareListSheetProps> = ({ sb, userId, hous
       .then(setLinks)
       .catch(() => {
         setLinks([]);
-        onToast('No se pudieron cargar los enlaces.');
+        onToast(tr('No se pudieron cargar los enlaces.', 'Links could not be loaded.'));
       });
   }, [sb, householdId, onToast]);
 
@@ -75,21 +78,21 @@ export const ShareListSheet: React.FC<ShareListSheetProps> = ({ sb, userId, hous
     const text = listAsText(householdName, items, url);
     if (navigator.share) {
       try {
-        await navigator.share({ title: `Lista de compras · ${householdName}`, text });
+        await navigator.share({ title: `${tr('Lista de compras', 'Shopping list')} · ${householdName}`, text });
         return;
       } catch (err) {
         if ((err as Error).name === 'AbortError') return;
       }
     }
-    await copy(text, 'Lista y enlace copiados');
+    await copy(text, tr('Lista y enlace copiados', 'List and link copied'));
   };
 
-  const copy = async (text: string, okText = 'Enlace copiado') => {
+  const copy = async (text: string, okText = tr('Enlace copiado', 'Link copied')) => {
     try {
       await navigator.clipboard.writeText(text);
       onToast(okText, 'success');
     } catch {
-      window.prompt('Copia el enlace:', text);
+      window.prompt(tr('Copia el enlace:', 'Copy the link:'), text);
     }
   };
 
@@ -100,7 +103,7 @@ export const ShareListSheet: React.FC<ShareListSheetProps> = ({ sb, userId, hous
       setLinks((prev) => [link, ...(prev ?? [])]);
       await share(link);
     } catch {
-      onToast('No se pudo crear el enlace.');
+      onToast(tr('No se pudo crear el enlace.', 'The link could not be created.'));
     } finally {
       setCreating(false);
     }
@@ -109,7 +112,7 @@ export const ShareListSheet: React.FC<ShareListSheetProps> = ({ sb, userId, hous
   const patchLink = (link: SharedLink, patch: Partial<SharedLink>) => {
     setLinks((prev) => (prev ?? []).map((l) => (l.id === link.id ? { ...l, ...patch } : l)));
     updateSharedLink(sb, link.id, patch).catch(() => {
-      onToast('No se guardó el cambio del enlace.');
+      onToast(tr('No se guardó el cambio del enlace.', 'The link change was not saved.'));
       refresh();
     });
   };
@@ -117,62 +120,41 @@ export const ShareListSheet: React.FC<ShareListSheetProps> = ({ sb, userId, hous
   const activeLinks = (links ?? []).filter(isLinkUsable);
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center">
-      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Compartir lista"
-        className="relative w-full sm:max-w-md max-h-[90dvh] overflow-y-auto liquid-glass-elevated rounded-t-3xl sm:rounded-2xl p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] space-y-4 animate-spring-in"
-      >
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl liquid-lens-btn flex items-center justify-center text-white shrink-0">
-            <Share2 className="w-4 h-4" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-base font-bold">Compartir lista</p>
-            <p className="text-xs text-[var(--text-muted)]">Por WhatsApp, Telegram o donde quieras. No necesitan cuenta.</p>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-10 h-10 rounded-xl liquid-glass-subtle liquid-glass-interactive flex items-center justify-center shrink-0"
-            aria-label="Cerrar"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
+    <Sheet onClose={onClose} title={tr('Compartir lista', 'Share list')} icon={<Share2 className="w-5 h-5" />} size="sm" zIndex="z-[70]" subtitle={tr('Envía el enlace por donde quieras. No necesitan cuenta.', 'Send the link anywhere. No account needed.')}>
+      <div className="space-y-4">
         <section className="liquid-glass-subtle rounded-2xl p-3 space-y-2">
-          <p className="text-sm font-bold">Enlace nuevo</p>
+          <p className="text-sm font-bold">{tr('Enlace nuevo', 'New link')}</p>
           <p className="text-xs text-[var(--text-muted)]">
-            Siempre pueden ver la lista. Elige qué más puede hacer quien no es del hogar:
+            {tr('Siempre pueden ver la lista. Elige qué más pueden hacer:', 'They can always see the list. Choose what else they can do:')}
           </p>
           <PermBoxes value={perms} onChange={setPerms} />
           <label className="flex items-center gap-2 text-sm">
-            <span className="text-[var(--text-muted)]">Vence:</span>
-            <select
+            <span className="text-[var(--text-muted)]">{tr('Vence:', 'Expires:')}</span>
+            <Select
+              size="sm"
+              className="flex-1 font-semibold"
               value={expiry}
-              onChange={(e) => setExpiry(e.target.value as LinkExpiry)}
-              className="liquid-input flex-1 min-h-[40px] px-2 rounded-lg text-sm font-semibold"
-            >
-              <option value="24h">En 24 horas</option>
-              <option value="7d">En 7 días</option>
-              <option value="never">Nunca</option>
-            </select>
+              onValueChange={(v) => setExpiry(v as LinkExpiry)}
+              options={[
+                { value: '24h', label: tr('En 24 horas', 'In 24 hours') },
+                { value: '7d', label: tr('En 7 días', 'In 7 days') },
+                { value: 'never', label: tr('Nunca', 'Never') },
+              ]}
+            />
           </label>
           <button
             onClick={() => void handleCreate()}
             disabled={creating}
             className="w-full min-h-[48px] rounded-xl liquid-lens-btn text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />} Crear y compartir
+            {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />} {tr('Crear y compartir', 'Create and share')}
           </button>
         </section>
 
         <section className="space-y-2">
-          <p className="text-sm font-bold">Enlaces activos</p>
+          <p className="text-sm font-bold">{tr('Enlaces activos', 'Active links')}</p>
           {links === null && <Loader2 className="w-5 h-5 animate-spin mx-auto text-[var(--text-muted)]" />}
-          {links && activeLinks.length === 0 && <p className="text-xs text-[var(--text-muted)]">No hay enlaces activos.</p>}
+          {links && activeLinks.length === 0 && <p className="text-xs text-[var(--text-muted)]">{tr('No hay enlaces activos.', 'No active links.')}</p>}
           {activeLinks.map((link) => (
             <div key={link.id} className="liquid-glass-subtle rounded-2xl p-3 space-y-2">
               <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
@@ -180,7 +162,7 @@ export const ShareListSheet: React.FC<ShareListSheetProps> = ({ sb, userId, hous
                 <span className="truncate flex-1">{sharedLinkUrl(link.token).replace(/^https?:\/\//, '')}</span>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                {link.expiresAt ? `Vence el ${dateFormat.format(new Date(link.expiresAt))}` : 'No vence'}
+                {link.expiresAt ? `${tr('Vence el', 'Expires')} ${dateFormat().format(new Date(link.expiresAt))}` : tr('No vence', 'Never expires')}
               </p>
               <PermBoxes value={link} onChange={(p) => patchLink(link, p)} />
               <div className="grid grid-cols-3 gap-2">
@@ -188,25 +170,25 @@ export const ShareListSheet: React.FC<ShareListSheetProps> = ({ sb, userId, hous
                   onClick={() => void share(link)}
                   className="min-h-[40px] rounded-lg liquid-glass liquid-glass-interactive text-xs font-bold flex items-center justify-center gap-1"
                 >
-                  <Share2 className="w-3.5 h-3.5" /> Enviar
+                  <Share2 className="w-3.5 h-3.5" /> {tr('Enviar', 'Send')}
                 </button>
                 <button
                   onClick={() => void copy(sharedLinkUrl(link.token))}
                   className="min-h-[40px] rounded-lg liquid-glass liquid-glass-interactive text-xs font-bold flex items-center justify-center gap-1"
                 >
-                  <Copy className="w-3.5 h-3.5" /> Copiar
+                  <Copy className="w-3.5 h-3.5" /> {tr('Copiar', 'Copy')}
                 </button>
                 <button
                   onClick={() => patchLink(link, { isActive: false })}
                   className="min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
                 >
-                  <Power className="w-3.5 h-3.5" /> Desactivar
+                  <Power className="w-3.5 h-3.5" /> {tr('Desactivar', 'Turn off')}
                 </button>
               </div>
             </div>
           ))}
         </section>
       </div>
-    </div>
+    </Sheet>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { tr } from '../lib/i18n';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Home, KeyRound, Loader2, LogOut, Users } from 'lucide-react';
 import { INITIAL_HOUSEHOLD } from '../data/seedHousehold';
@@ -25,7 +26,7 @@ export const HouseholdOnboarding: React.FC<HouseholdOnboardingProps> = ({
   onSignOut,
 }) => {
   const [tab, setTab] = useState<'create' | 'join'>(initialInviteCode ? 'join' : 'create');
-  const [name, setName] = useState(userName ? `Hogar de ${userName.split(' ')[0]}` : '');
+  const [name, setName] = useState(userName ? tr(`Hogar de ${userName.split(' ')[0]}`, `${userName.split(' ')[0]}'s household`) : '');
   const [budget, setBudget] = useState('580000');
   const [code, setCode] = useState(initialInviteCode ?? '');
   const [busy, setBusy] = useState(false);
@@ -68,8 +69,8 @@ export const HouseholdOnboarding: React.FC<HouseholdOnboardingProps> = ({
           <div className="flex items-center gap-2.5">
             <BrandMark className="w-10 h-10 rounded-xl" />
             <div>
-              <p className="text-base font-extrabold leading-none">¡Hola{userName ? `, ${userName.split(' ')[0]}` : ''}!</p>
-              <p className="text-sm text-[var(--text-muted)]">Configura tu hogar para empezar</p>
+              <p className="text-base font-extrabold leading-none">{tr('¡Hola', 'Hi')}{userName ? `, ${userName.split(' ')[0]}` : ''}!</p>
+              <p className="text-sm text-[var(--text-muted)]">{tr('Configura tu hogar para empezar', 'Set up your household to start')}</p>
             </div>
           </div>
           <button
@@ -91,7 +92,7 @@ export const HouseholdOnboarding: React.FC<HouseholdOnboardingProps> = ({
                 tab === 'create' ? 'liquid-lens-btn' : 'text-[var(--text-secondary)]'
               }`}
             >
-              <Home className="w-4 h-4" /> Crear hogar
+              <Home className="w-4 h-4" /> {tr('Crear hogar', 'Create')}
             </button>
             <button
               onClick={() => {
@@ -102,31 +103,31 @@ export const HouseholdOnboarding: React.FC<HouseholdOnboardingProps> = ({
                 tab === 'join' ? 'liquid-lens-btn' : 'text-[var(--text-secondary)]'
               }`}
             >
-              <Users className="w-4 h-4" /> Unirme
+              <Users className="w-4 h-4" /> {tr('Unirme', 'Join')}
             </button>
           </div>
 
           {tab === 'create' ? (
             <form onSubmit={handleCreate} className="space-y-4">
               <p className="text-sm text-[var(--text-secondary)]">
-                Serás el administrador. Después podrás invitar a tu familia o roomies con un código.
+                {tr('Serás el administrador. Después podrás invitar a tu familia o roomies con un código', 'You will be the admin. Later you can invite family or roommates with a code')}.
               </p>
               <label className="block space-y-1.5">
                 <span className="text-sm font-semibold text-[var(--text-secondary)]">
-                  Nombre del hogar
+                  {tr('Nombre del hogar', 'Household name')}
                 </span>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Ej. Casa Solís"
+                  placeholder={tr('Ej. Casa Solís', 'E.g. Smith home')}
                   className="liquid-input w-full min-h-[48px] px-3.5 rounded-xl text-base"
                 />
               </label>
               <label className="block space-y-1.5">
                 <span className="text-sm font-semibold text-[var(--text-secondary)]">
-                  Presupuesto mensual de súper (₡)
+                  {tr('Presupuesto mensual (₡)', 'Monthly budget (₡)')}
                 </span>
                 <input
                   type="number"
@@ -149,18 +150,18 @@ export const HouseholdOnboarding: React.FC<HouseholdOnboardingProps> = ({
                 className="w-full liquid-lens-btn min-h-[48px] rounded-xl text-base font-bold flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                Crear mi hogar
+                {tr('Crear mi hogar', 'Create my household')}
               </button>
             </form>
           ) : (
             <form onSubmit={handleJoin} className="space-y-4">
               <p className="text-sm text-[var(--text-secondary)]">
-                Pídele el código de invitación a quien administra el hogar. Lo encuentra en la
-                pestaña <strong>Hogar</strong>.
+                {tr('Pídele el código a quien administra el hogar. Lo encuentra en', 'Ask the household admin for the code. It is in')}{' '}
+                <strong>{tr('Hogar', 'Household')}</strong>.
               </p>
               <label className="block space-y-1.5">
                 <span className="text-sm font-semibold text-[var(--text-secondary)]">
-                  Código de invitación
+                  {tr('Código de invitación', 'Invite code')}
                 </span>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
@@ -186,7 +187,7 @@ export const HouseholdOnboarding: React.FC<HouseholdOnboardingProps> = ({
                 className="w-full liquid-lens-btn min-h-[48px] rounded-xl text-base font-bold flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                Unirme al hogar
+                {tr('Unirme al hogar', 'Join household')}
               </button>
             </form>
           )}

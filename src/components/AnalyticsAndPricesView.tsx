@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
+import { tr } from '../lib/i18n';
+import { DateInput } from './ui/DateInput';
+import { Select } from './ui/Select';
 import {
   AlertTriangle,
   Award,
   BarChart3,
-  Calendar,
   Download,
   MapPin,
+  Receipt,
   Plus,
   Store,
   Trash2,
@@ -13,14 +16,18 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   Household,
   Purchase,
+  PURCHASE_TYPES,
+  purchaseTypeLabel,
   SupermarketStore,
   SupermarketType,
+  SUPERMARKET_TYPES,
 } from '../types/grocery';
-import { exportPurchasesToCsv } from '../utils/exportCsv';
-import { formatCurrency } from '../utils/formatters';
+import { ExportPurchasesSheet } from './ExportPurchases';
+import { formatCurrency, translateStoreType } from '../utils/formatters';
 import { addDaysIso, getMonthPrefix, getTodayIso, monthLabel, monthName } from '../utils/dates';
 import { Avatar } from './Avatar';
 
@@ -31,6 +38,10 @@ interface AnalyticsAndPricesViewProps {
   purchases: Purchase[];
   onCreateSupermarket: (store: Omit<SupermarketStore, 'id'>) => void;
   onDeleteSupermarket: (id: string) => void;
+  sb?: SupabaseClient | null;
+  onToast: (text: string, kind?: 'error' | 'success') => void;
+  onInspectPurchase?: (p: Purchase) => void;
+  initialSubTab?: 'overview' | 'purchases' | 'comparator' | 'stores';
 }
 
 export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
@@ -38,13 +49,18 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
   purchases,
   onCreateSupermarket,
   onDeleteSupermarket,
+  sb,
+  onToast,
+  onInspectPurchase,
+  initialSubTab,
 }) => {
-  const [subTab, setSubTab] = useState<'overview' | 'comparator' | 'stores'>('overview');
+  const [subTab, setSubTab] = useState<'overview' | 'purchases' | 'comparator' | 'stores'>(initialSubTab ?? 'overview');
+  const [purchaseQuery, setPurchaseQuery] = useState('');
   const [timeframe, setTimeframe] = useState<'weekly' | 'monthly' | 'yearly'>('monthly');
   const [selectedProduct, setSelectedProduct] = useState<string>('Pechuga de Pollo');
   const [exportStart, setExportStart] = useState(`${getMonthPrefix(-2)}-01`);
   const [exportEnd, setExportEnd] = useState(getTodayIso());
-  const [exportToast, setExportToast] = useState<string | null>(null);
+  const [isExportOpen, setIsExportOpen] = useState(false);
 
   // Custom supermarket form state
   const [newStoreName, setNewStoreName] = useState('');
@@ -58,6 +74,12 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
   );
 
   const totalPeriodSpent = filteredPurchases.reduce((sum, p) => sum + p.totalAmount, 0);
+  const spendByType = PURCHASE_TYPES.map((t) => {
+    const list = filteredPurchases.filter((p) => (p.purchaseType ?? 'super') === t.value);
+    return { value: t.value, label: tr(t.label, t.labelEn), count: list.length, total: list.reduce((sum, p) => sum + p.totalAmount, 0) };
+  })
+    .filter((t) => t.count > 0)
+    .sort((a, b) => b.total - a.total);
 
   // Real spend per bucket (last 4 weeks / months / quarters) from saved purchases
   const today = getTodayIso();
@@ -149,17 +171,17 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
       .filter((i) => i.canonicalName === canonical)
       .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate));
 
-    let standardUnitLabel = 'por 1 L / 1 kg';
+    let standardUnitLabel = tr('por 1 L / 1 kg', 'per 1 L / 1 kg');
     const points = matchingItems.map((it) => {
       let normPrice = it.unitPrice;
       if (it.baseUnit === 'ml') {
-        standardUnitLabel = 'por 1 L (1,000 ml)';
+        standardUnitLabel = tr('por 1 L', 'per 1 L');
         normPrice = (it.totalPrice / Math.max(1, it.baseUnitQuantity)) * 1000;
       } else if (it.baseUnit === 'g') {
-        standardUnitLabel = 'por 1 kg (1,000 g)';
+        standardUnitLabel = tr('por 1 kg', 'per 1 kg');
         normPrice = (it.totalPrice / Math.max(1, it.baseUnitQuantity)) * 1000;
       } else {
-        standardUnitLabel = 'por 12 unid';
+        standardUnitLabel = tr('por 12 unid', 'per 12 units');
         normPrice = (it.totalPrice / Math.max(1, it.baseUnitQuantity)) * 12;
       }
       return {
@@ -196,26 +218,18 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
       hasPriceSpikeAlert: spikePct >= 9 || savingsPct >= 14,
       spikeMessage:
         spikePct >= 9
-          ? `El último precio (${formatCurrency(latestPrice, cur)}) subió +${spikePct}% frente a compras previas (${formatCurrency(firstPrice, cur)})`
+          ? tr(
+              `El último precio (${formatCurrency(latestPrice, cur)}) subió +${spikePct}% frente a antes (${formatCurrency(firstPrice, cur)})`,
+              `The last price (${formatCurrency(latestPrice, cur)}) went up +${spikePct}% from before (${formatCurrency(firstPrice, cur)})`
+            )
           : savingsPct >= 14
-          ? `${highest.store} es un ${savingsPct}% más caro que ${cheapest.store}`
+          ? tr(`${highest.store} es un ${savingsPct}% más caro que ${cheapest.store}`, `${highest.store} is ${savingsPct}% dearer than ${cheapest.store}`)
           : undefined,
     };
   });
 
   const activeProductComparison =
     priceComparisons.find((p) => p.canonicalName === selectedProduct) || priceComparisons[0];
-
-  const handleExportCsv = () => {
-    const count = exportPurchasesToCsv(
-      purchases,
-      household.members,
-      exportStart,
-      exportEnd
-    );
-    setExportToast(`¡Se exportaron ${count} líneas de compra a CSV compatible con Excel!`);
-    setTimeout(() => setExportToast(null), 3000);
-  };
 
   const handleAddStoreSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,7 +239,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
       name: trimmed,
       type: newStoreType,
       color: '#4f7f27',
-      locationHint: newStoreLocation.trim() || 'Comercio Registrado',
+      locationHint: newStoreLocation.trim() || undefined,
       isCustom: true,
     });
     setNewStoreName('');
@@ -233,7 +247,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="stagger space-y-3.5">
       {/* Unified Minimalist Sub-Navigation & Date/Export Bar */}
       <div className="liquid-glass rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5">
         {/* Segmented Sub-View Switcher (Eliminates vertical stacking & scrollbars!) */}
@@ -247,7 +261,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
-            Gasto y Distribución
+            {tr('Gastos', 'Spending')}
           </button>
           <button
             onClick={() => setSubTab('comparator')}
@@ -258,7 +272,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
             }`}
           >
             <TrendingDown className="w-3.5 h-3.5" />
-            Comparador de Precios
+            {tr('Precios', 'Prices')}
           </button>
           <button
             onClick={() => setSubTab('stores')}
@@ -269,73 +283,167 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
             }`}
           >
             <Store className="w-3.5 h-3.5" />
-            Supermercados ({household.supermarkets.length})
+            {tr('Tiendas', 'Stores')} ({household.supermarkets.length})
+          </button>
+          <button
+            onClick={() => setSubTab('purchases')}
+            className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition ${
+              subTab === 'purchases'
+                ? 'liquid-lens-btn text-white'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Receipt className="w-3.5 h-3.5" />
+            {tr('Compras', 'Purchases')} ({purchases.length})
           </button>
         </div>
 
         {/* Date Filter & CSV/Excel Export Controls */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="w-full sm:w-auto liquid-glass-subtle rounded-lg px-2.5 py-1 grid grid-cols-[auto_1fr_auto_1fr] items-center gap-1.5 text-[11px]">
-            <Calendar className="w-3.5 h-3.5 text-avocado-600 dark:text-avocado-400" />
-            <input
-              type="date"
-              aria-label="Desde"
+          <div className="w-full sm:w-auto grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 text-xs">
+            <DateInput
+              size="sm"
+              lang={household.language}
+              aria-label={household.language === 'en' ? 'From' : 'Desde'}
               value={exportStart}
-              onChange={(e) => setExportStart(e.target.value)}
-              className="min-w-0 w-full bg-transparent font-semibold focus:outline-none"
+              max={exportEnd}
+              onChange={setExportStart}
+              className="sm:w-36 font-semibold"
             />
-            <span className="text-[var(--text-muted)]">a</span>
-            <input
-              type="date"
-              aria-label="Hasta"
+            <span className="text-[var(--text-muted)]">{household.language === 'en' ? 'to' : 'a'}</span>
+            <DateInput
+              size="sm"
+              lang={household.language}
+              aria-label={household.language === 'en' ? 'To' : 'Hasta'}
               value={exportEnd}
-              onChange={(e) => setExportEnd(e.target.value)}
-              className="min-w-0 w-full bg-transparent font-semibold focus:outline-none"
+              min={exportStart}
+              onChange={setExportEnd}
+              className="sm:w-36 font-semibold"
             />
           </div>
 
           <button
-            onClick={handleExportCsv}
+            onClick={() => setIsExportOpen(true)}
             className="liquid-lens-btn px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
-            Exportar CSV
+            {tr('Exportar', 'Export')}
           </button>
         </div>
       </div>
 
-      {exportToast && (
-        <div className="liquid-glass rounded-xl px-3.5 py-2 border border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-bold animate-spring-in">
-          ✓ {exportToast}
-        </div>
+      {isExportOpen && (
+        <ExportPurchasesSheet
+          purchases={purchases}
+          members={household.members}
+          householdName={household.name}
+          lang={household.language}
+          currency={household.currency}
+          sb={sb}
+          onToast={onToast}
+          initialFrom={exportStart}
+          initialTo={exportEnd}
+          onClose={() => setIsExportOpen(false)}
+        />
       )}
 
       {/* ====================================================================
           SUB-VIEW 1: Gasto y Distribución (Fits 100% in viewport)
           ==================================================================== */}
+      {subTab === 'purchases' && (() => {
+        const q = purchaseQuery.trim().toLowerCase();
+        const list = [...purchases]
+          .filter((p) => !q || p.supermarket.toLowerCase().includes(q) || p.items.some((i) => i.normalizedName.toLowerCase().includes(q)))
+          .sort((a, b) => b.purchaseDate.localeCompare(a.purchaseDate));
+        return (
+          <div className="liquid-glass rounded-xl p-4 space-y-3 animate-page-in">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold">
+                {tr('Todas las compras', 'All purchases')} ({list.length}) · {formatCurrency(list.reduce((s, p) => s + p.totalAmount, 0), cur)}
+              </h3>
+              <input
+                value={purchaseQuery}
+                onChange={(e) => setPurchaseQuery(e.target.value)}
+                placeholder={tr('Buscar tienda o producto…', 'Search store or item…')}
+                className="liquid-input w-full sm:w-64 px-3 rounded-lg text-sm"
+              />
+            </div>
+            {list.length === 0 ? (
+              <p className="text-sm text-[var(--text-muted)] py-6 text-center">{tr('No hay compras que coincidan.', 'No matching purchases.')}</p>
+            ) : (
+              <ul className="divide-y divide-[var(--glass-border)] list-enter">
+                {list.map((p) => {
+                  const buyer = household.members.find((m) => m.id === p.createdBy);
+                  return (
+                    <li key={p.id}>
+                      <button
+                        onClick={() => onInspectPurchase?.(p)}
+                        className="w-full py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--glass-bg-hover)] rounded-lg px-2"
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-semibold truncate">{p.supermarket}</span>
+                          <span className="block text-xs text-[var(--text-muted)] truncate">
+                            {p.purchaseDate} · {p.items.length} {tr('productos', 'items')} · {purchaseTypeLabel(p.purchaseType, household.language)}
+                            {buyer ? ` · ${buyer.name.split(' ')[0]}` : ''}
+                          </span>
+                        </span>
+                        <span className="font-bold tabular-nums shrink-0">{formatCurrency(p.totalAmount, cur)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        );
+      })()}
+
       {subTab === 'overview' && (
         <div className="space-y-3.5 animate-spring-in">
+          {spendByType.length > 1 && (
+            <div className="liquid-glass rounded-xl p-4 space-y-3">
+              <h3 className="text-sm font-bold">{tr('Por tipo de compra', 'By purchase type')}</h3>
+              <ul className="space-y-2.5">
+                {spendByType.map((t) => (
+                  <li key={t.value} className="space-y-1">
+                    <div className="flex justify-between gap-2 text-xs">
+                      <span className="font-semibold truncate">{t.label}</span>
+                      <span className="tabular-nums text-[var(--text-secondary)] shrink-0">
+                        {formatCurrency(t.total, cur)} · {t.count}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-black/5 dark:bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-avocado-600 progress-fill animate-grow-x"
+                        style={{ width: `${Math.max(3, (t.total / Math.max(1, spendByType[0].total)) * 100)}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
             {/* Spending vs Budget Chart (7 cols) */}
             <div className="lg:col-span-7 liquid-glass rounded-xl p-4 flex flex-col justify-between space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold">Gasto frente al Presupuesto del Hogar</h3>
+                  <h3 className="text-sm font-bold">{tr('Gasto vs. presupuesto', 'Spending vs. budget')}</h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Total en el periodo:{' '}
+                    {tr('Total del periodo:', 'Period total:')}{' '}
                     <strong className="text-[var(--text-primary)]">
                       {formatCurrency(totalPeriodSpent, cur)}
                     </strong>{' '}
-                    ({filteredPurchases.length} facturas)
+                    ({filteredPurchases.length} {tr('compras', 'purchases')})
                   </p>
                 </div>
 
                 <div className="liquid-glass-subtle rounded-lg p-1 flex items-center gap-1">
                   {(
                     [
-                      { id: 'weekly', label: 'Semanal' },
-                      { id: 'monthly', label: 'Mensual' },
-                      { id: 'yearly', label: 'Anual' },
+                      { id: 'weekly', label: tr('Semanal', 'Weekly') },
+                      { id: 'monthly', label: tr('Mensual', 'Monthly') },
+                      { id: 'yearly', label: tr('Anual', 'Yearly') },
                     ] as const
                   ).map((tf) => (
                     <button
@@ -369,14 +477,14 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
                           {formatCurrency(pt.spent, cur, true)}
                         </span>
                         <span className="text-[10px] text-[var(--text-muted)] block">
-                          Meta: {formatCurrency(pt.budget, cur, true)}
+                          {tr('Meta:', 'Goal:')} {formatCurrency(pt.budget, cur, true)}
                         </span>
                       </div>
                       <div className="w-full max-w-[64px] h-40 liquid-glass-subtle rounded-xl relative flex items-end p-1.5">
                         <div
                           className="absolute left-0 right-0 border-t-2 border-dashed border-amber-500/80 z-10"
                           style={{ bottom: `${budgetHeightPct}%` }}
-                          title={`Meta: ${formatCurrency(pt.budget, cur)}`}
+                          title={`${tr('Meta:', 'Goal:')} ${formatCurrency(pt.budget, cur)}`}
                         />
                         <div
                           className="w-full rounded-lg transition-all duration-700 bg-avocado-600"
@@ -398,13 +506,13 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
                     <Store className="w-3.5 h-3.5 text-avocado-600 dark:text-avocado-400" />
-                    Gasto por Supermercado
+                    {tr('Gasto por tienda', 'Spending by store')}
                   </h3>
                   <button
                     onClick={() => setSubTab('stores')}
                     className="text-[11px] font-bold text-avocado-600 dark:text-avocado-400 hover:underline"
                   >
-                    + Gestionar Comercios
+                    + {tr('Tiendas', 'Stores')}
                   </button>
                 </div>
                 <div className="space-y-2">
@@ -430,7 +538,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
               <div className="space-y-2.5 pt-3 border-t border-[var(--glass-border)]">
                 <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                  Pagado por Miembro
+                  {tr('Pagado por miembro', 'Paid by member')}
                 </h3>
                 <div className="grid grid-cols-2 gap-2">
                   {household.members.map((m) => {
@@ -460,7 +568,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
             <div className="flex items-center gap-2">
               <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <span className="text-xs font-bold">
-                Oportunidades de Ahorro por Supermercado:
+                {tr('Dónde ahorrar:', 'Where to save:')}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -496,10 +604,9 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
       {subTab === 'comparator' && !activeProductComparison && (
         <div className="liquid-glass rounded-xl p-6 text-center space-y-1.5 animate-spring-in">
           <TrendingUp className="w-6 h-6 mx-auto text-avocado-600 dark:text-avocado-400" />
-          <p className="text-sm font-bold">Aún no hay suficientes compras para comparar precios</p>
+          <p className="text-sm font-bold">{tr('Aún no hay compras para comparar', 'Not enough purchases to compare yet')}</p>
           <p className="text-xs text-[var(--text-muted)]">
-            Cuando compres el mismo producto al menos dos veces, verás aquí su historial de precio y
-            en qué supermercado sale más barato.
+            {tr('Compra algo dos veces para ver su precio y dónde sale más barato.', 'Buy something twice to see its price and where it is cheapest.')}
           </p>
         </div>
       )}
@@ -512,7 +619,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-avocado-600 dark:text-avocado-400" />
                 <h3 className="text-xs font-bold uppercase tracking-wider">
-                  Evolución de Precio por Producto ({activeProductComparison.standardUnitLabel})
+                  {tr('Precio en el tiempo', 'Price over time')} ({activeProductComparison.standardUnitLabel})
                 </h3>
               </div>
 
@@ -538,11 +645,11 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
               <div className="lg:col-span-8 liquid-glass-subtle rounded-xl p-3 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-avocado-600 dark:text-avocado-400">
-                    {activeProductComparison.canonicalName} — Historial Normalizado
+                    {activeProductComparison.canonicalName}
                   </span>
                   {activeProductComparison.hasPriceSpikeAlert && (
                     <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" /> Variación Detectada
+                      <AlertTriangle className="w-3 h-3" /> {tr('Cambio de precio', 'Price change')}
                     </span>
                   )}
                 </div>
@@ -572,14 +679,14 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
 
               <div className="lg:col-span-4 liquid-glass rounded-xl p-3.5 space-y-1.5 border border-emerald-500/35 bg-emerald-500/5">
                 <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] uppercase tracking-wider">
-                  <Award className="w-3.5 h-3.5" /> Más Económico
+                  <Award className="w-3.5 h-3.5" /> {tr('Más barato', 'Cheapest')}
                 </div>
                 <div className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
                   {activeProductComparison.cheapestStore} (
                   {formatCurrency(activeProductComparison.cheapestPrice, cur)})
                 </div>
                 <p className="text-[11px] text-[var(--text-secondary)]">
-                  Ahorras un <strong>{activeProductComparison.potentialSavingsPct}%</strong> (
+                  {tr('Ahorras', 'You save')} <strong>{activeProductComparison.potentialSavingsPct}%</strong> (
                   {formatCurrency(
                     activeProductComparison.highestPrice - activeProductComparison.cheapestPrice,
                     cur
@@ -600,10 +707,10 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
                 <TrendingDown className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                Matriz Comparadora de Supermercados
+                {tr('Comparar tiendas', 'Compare stores')}
               </h3>
               <span className="text-[11px] text-[var(--text-muted)]">
-                Precios normalizados a 1 L, 1 kg o 12 unidades
+                {tr('Por 1 L, 1 kg o 12 unid', 'Per 1 L, 1 kg or 12 units')}
               </span>
             </div>
 
@@ -611,11 +718,11 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[var(--glass-border)] text-[var(--text-muted)]">
-                    <th className="py-2 pr-3">Producto</th>
-                    <th className="py-2 pr-3">Unidad Base</th>
-                    <th className="py-2 pr-3">Más Barato En</th>
-                    <th className="py-2 pr-3">Más Caro En</th>
-                    <th className="py-2">Ahorro Potencial</th>
+                    <th className="py-2 pr-3">{tr('Producto', 'Product')}</th>
+                    <th className="py-2 pr-3">{tr('Unidad', 'Unit')}</th>
+                    <th className="py-2 pr-3">{tr('Más barato en', 'Cheapest at')}</th>
+                    <th className="py-2 pr-3">{tr('Más caro en', 'Dearest at')}</th>
+                    <th className="py-2">{tr('Ahorro', 'Savings')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--glass-border)]">
@@ -660,64 +767,57 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
             <div>
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <Plus className="w-4 h-4 text-avocado-600 dark:text-avocado-400" />
-                Registrar Nuevo Supermercado
+                {tr('Nueva tienda', 'New store')}
               </h3>
               <p className="hidden sm:block text-xs text-[var(--text-muted)] mt-0.5">
-                Añade pulperías, abastecedores de barrio, ferias del agricultor o carnicerías locales
+                {tr('Agrega cualquier tienda: súper, ferretería, farmacia…', 'Add any store: supermarket, hardware, pharmacy…')}
               </p>
             </div>
 
             <form onSubmit={handleAddStoreSubmit} className="space-y-2.5">
               <div>
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
-                  Nombre del Comercio
+                <label className="text-sm font-semibold text-[var(--text-secondary)] block mb-1.5">
+                  {tr('Nombre', 'Name')}
                 </label>
                 <input
                   type="text"
                   value={newStoreName}
                   onChange={(e) => setNewStoreName(e.target.value)}
-                  placeholder="Ej. Abastecedor La Amistad"
-                  className="liquid-input w-full px-3 py-2 rounded-lg text-xs"
+                  placeholder={tr('Ej. Abastecedor La Amistad', 'E.g. Corner store')}
+                  className="liquid-input w-full px-3.5 rounded-xl text-[15px]"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
-                  Tipo de Establecimiento
+                <label className="text-sm font-semibold text-[var(--text-secondary)] block mb-1.5">
+                  {tr('Tipo', 'Type')}
                 </label>
-                <select
+                <Select
                   value={newStoreType}
-                  onChange={(e) => setNewStoreType(e.target.value as SupermarketType)}
-                  className="liquid-input w-full px-3 py-2 rounded-lg text-xs"
-                >
-                  <option value="Abastecedor / Pulpería">Abastecedor / Pulpería</option>
-                  <option value="Feria del Agricultor">Feria del Agricultor</option>
-                  <option value="Carnicería / Especialidad">Carnicería / Especialidad</option>
-                  <option value="Cadena Nacional">Cadena Nacional</option>
-                  <option value="Club Mayorista">Club Mayorista</option>
-                  <option value="Otro">Otro Comercio</option>
-                </select>
+                  onValueChange={(v) => setNewStoreType(v as SupermarketType)}
+                  options={SUPERMARKET_TYPES.map((t) => ({ value: t, label: translateStoreType(t) }))}
+                />
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)] block mb-1">
-                  Ubicación / Barrio (Opcional)
+                <label className="text-sm font-semibold text-[var(--text-secondary)] block mb-1.5">
+                  {tr('Zona (opcional)', 'Area (optional)')}
                 </label>
                 <input
                   type="text"
                   value={newStoreLocation}
                   onChange={(e) => setNewStoreLocation(e.target.value)}
-                  placeholder="Ej. San Pedro, Montes de Oca"
-                  className="liquid-input w-full px-3 py-2 rounded-lg text-xs"
+                  placeholder={tr('Ej. San Pedro', 'E.g. Downtown')}
+                  className="liquid-input w-full px-3.5 rounded-xl text-[15px]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={!newStoreName.trim()}
-                className="w-full liquid-lens-btn py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"
+                className="w-full liquid-lens-btn min-h-12 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
               >
-                <Plus className="w-3.5 h-3.5" /> Guardar Supermercado
+                <Plus className="w-3.5 h-3.5" /> {tr('Guardar tienda', 'Save store')}
               </button>
             </form>
           </div>
@@ -727,10 +827,10 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <Store className="w-4 h-4 text-avocado-600 dark:text-avocado-400" />
-                Comercios Activos en {household.name} ({household.supermarkets.length})
+                {tr('Comercios', 'Stores')} ({household.supermarkets.length})
               </h3>
               <span className="text-[11px] text-[var(--text-muted)]">
-                Disponibles al escanear facturas
+                {tr('Aparecen al registrar compras', 'Shown when adding purchases')}
               </span>
             </div>
 
@@ -748,7 +848,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
                       />
                       <span className="font-bold truncate">{st.name}</span>
                       <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-500/10 text-[var(--text-secondary)] shrink-0">
-                        {st.type}
+                        {translateStoreType(st.type)}
                       </span>
                     </div>
                     {st.locationHint && (
@@ -761,7 +861,7 @@ export const AnalyticsAndPricesView: React.FC<AnalyticsAndPricesViewProps> = ({
                     <button
                       onClick={() => onDeleteSupermarket(st.id)}
                       className="p-1.5 rounded-lg hover:bg-rose-500/15 text-rose-500 transition shrink-0"
-                      title="Eliminar comercio personalizado"
+                      title={tr('Eliminar tienda', 'Delete store')}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

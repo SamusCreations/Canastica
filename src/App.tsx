@@ -17,6 +17,19 @@ import {
   listMyHouseholds,
 } from './services/householdRepository';
 import { BrandMark } from './components/BrandLogo';
+import { primeAppLanguage, tr } from './lib/i18n';
+
+// Before a household is open (login, onboarding): the language saved on this device, else the browser's
+function initialLanguage(): 'es' | 'en' {
+  try {
+    const saved = JSON.parse(localStorage.getItem('glasscart_view_prefs_v1') ?? 'null') as { language?: string } | null;
+    if (saved?.language === 'en' || saved?.language === 'es') return saved.language;
+  } catch {
+    // storage blocked
+  }
+  return navigator.language?.toLowerCase().startsWith('en') ? 'en' : 'es';
+}
+primeAppLanguage(initialLanguage());
 
 const DEMO_MODE_KEY = 'glasscart_demo_mode_v1';
 const ACTIVE_HOUSEHOLD_KEY = 'glasscart_active_household_v1';
@@ -53,9 +66,14 @@ function captureInviteFromUrl(): string | null {
   return readStorage(PENDING_INVITE_KEY, sessionStorage);
 }
 
-function initialTheme(): 'light' | 'dark' {
+export type ThemePref = 'system' | 'light' | 'dark';
+
+function initialThemePref(): ThemePref {
   const saved = readStorage(THEME_KEY);
-  if (saved === 'light' || saved === 'dark') return saved;
+  return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
+}
+
+function systemTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
@@ -73,7 +91,18 @@ function Splash({ label }: { label: string }) {
 export function App() {
   const sb = useMemo(() => getSupabaseClient(), []);
 
-  const [theme, setTheme] = useState<'light' | 'dark'>(initialTheme);
+  const [themePref, setThemePref] = useState<ThemePref>(initialThemePref);
+  const [osTheme, setOsTheme] = useState<'light' | 'dark'>(systemTheme);
+  const theme: 'light' | 'dark' = themePref === 'system' ? osTheme : themePref;
+
+  // Follow the phone/computer setting while the preference is "Sistema"
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const onChange = () => setOsTheme(mq.matches ? 'dark' : 'light');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const [isDemo, setIsDemo] = useState<boolean>(() => readStorage(DEMO_MODE_KEY) === '1');
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(!sb);
@@ -92,9 +121,12 @@ export function App() {
     htmlEl.classList.toggle('light', theme !== 'dark');
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', theme === 'dark' ? '#0d131f' : '#ffffff');
-    writeStorage(THEME_KEY, theme);
+      ?.setAttribute('content', theme === 'dark' ? '#0f1709' : '#f7f9f3');
   }, [theme]);
+
+  useEffect(() => {
+    writeStorage(THEME_KEY, themePref);
+  }, [themePref]);
 
   // Supabase Auth session
   useEffect(() => {
@@ -183,7 +215,7 @@ export function App() {
   };
 
   const handleJoinFromWorkspace = async (code: string): Promise<string | null> => {
-    if (!sb) return 'El servicio no está disponible en este momento.';
+    if (!sb) return tr('El servicio no está disponible en este momento.', 'The service is not available right now.');
     try {
       const id = await joinHousehold(sb, code);
       selectHousehold(id);
@@ -194,7 +226,7 @@ export function App() {
     }
   };
 
-  const toggleTheme = () => setTheme((t) => (t === 'light' ? 'dark' : 'light'));
+  const toggleTheme = () => setThemePref(theme === 'light' ? 'dark' : 'light');
 
 
   // ------------------------------------------------------------------------
@@ -209,6 +241,8 @@ export function App() {
           sb={null}
           memberships={[]}
           theme={theme}
+          themePref={themePref}
+          onSetThemePref={setThemePref}
           onToggleTheme={toggleTheme}
           onSwitchHousehold={() => undefined}
           onJoinHousehold={async () => null}
@@ -248,14 +282,14 @@ export function App() {
       <div className="h-dvh w-full flex items-center justify-center p-4 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         <div className="liquid-glass rounded-2xl p-5 max-w-sm w-full space-y-3 text-center">
           <AlertTriangle className="w-8 h-8 mx-auto text-amber-500" />
-          <p className="text-base font-bold">No pudimos cargar tu cuenta</p>
+          <p className="text-base font-bold">{tr('No pudimos cargar tu cuenta', 'We could not load your account')}</p>
           <p className="text-sm text-[var(--text-muted)]">{membershipError}</p>
           <div className="flex gap-2">
             <button
               onClick={() => void handleSignOut()}
               className="flex-1 min-h-[44px] rounded-xl liquid-glass-subtle liquid-glass-interactive text-sm font-semibold"
             >
-              Cerrar sesión
+              {tr('Cerrar sesión', 'Sign out')}
             </button>
             <button
               onClick={() => void refreshMemberships()}
@@ -308,6 +342,8 @@ export function App() {
         householdId={householdId}
         memberships={memberships}
         theme={theme}
+        themePref={themePref}
+        onSetThemePref={setThemePref}
         onToggleTheme={toggleTheme}
         onSwitchHousehold={selectHousehold}
         onJoinHousehold={handleJoinFromWorkspace}

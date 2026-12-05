@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { tr } from '../lib/i18n';
+import { useBackClose } from '../lib/backNavigation';
 import { Check, Camera, ShoppingCart, Sun, X } from 'lucide-react';
 import { buildLastPriceIndex, estimateListItemCost } from '../lib/priceHistory';
 import { CurrencyCode, Household, Purchase, ShoppingListItem } from '../types/grocery';
@@ -62,6 +64,7 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
   onClose,
 }) => {
   const lang = household.language;
+  useBackClose(true, onClose);
   const wakeLock = useWakeLock();
   const [confirmFinish, setConfirmFinish] = useState(false);
   // Items already checked before opening stay out of the way; ones checked here stay visible at the bottom
@@ -111,7 +114,7 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
       <div className="shrink-0 pt-[env(safe-area-inset-top)] border-b border-[var(--glass-border)] liquid-glass-elevated">
         <div className="flex items-center gap-2 px-3 pt-2">
           <ShoppingCart className="w-5 h-5 text-avocado-600" />
-          <p className="text-base font-extrabold flex-1">Modo súper</p>
+          <p className="text-base font-extrabold flex-1">{tr('Modo súper', 'Store mode')}</p>
           {wakeLock && (
             <span className="text-[11px] font-semibold text-[var(--text-muted)] flex items-center gap-1">
               <Sun className="w-3.5 h-3.5" /> Pantalla encendida
@@ -119,20 +122,20 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
           )}
           {!isOnline && (
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
-              Sin señal
+              {tr('Sin señal', 'Offline')}
             </span>
           )}
           <button
             onClick={onClose}
             className="w-11 h-11 rounded-xl liquid-glass-subtle liquid-glass-interactive flex items-center justify-center"
-            aria-label="Salir del modo súper"
+            aria-label={tr('Salir del modo súper', 'Leave store mode')}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
         <div className="grid grid-cols-2 gap-2 p-3">
           <div className="rounded-xl liquid-glass-subtle px-3 py-2">
-            <p className="text-[11px] font-semibold text-[var(--text-muted)]">En el carrito (aprox.)</p>
+            <p className="text-[11px] font-semibold text-[var(--text-muted)]">{tr('En el carrito (aprox.)', 'In the cart (approx.)')}</p>
             <p className="text-xl font-extrabold tabular-nums">{formatCurrency(cartEstimate, currency)}</p>
             {unknownPrices > 0 && (
               <p className="text-[10px] text-[var(--text-muted)]">
@@ -141,7 +144,7 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
             )}
           </div>
           <div className={`rounded-xl px-3 py-2 ${toneClass}`}>
-            <p className="text-[11px] font-semibold opacity-80">Queda del presupuesto</p>
+            <p className="text-[11px] font-semibold opacity-80">{tr('Queda del presupuesto', 'Budget left')}</p>
             <p className="text-xl font-extrabold tabular-nums">{budget > 0 ? formatCurrency(remaining, currency) : '—'}</p>
             <p className="text-[10px] opacity-80">
               {checkedHere.length} en el carrito · {pending.length} por buscar
@@ -152,7 +155,7 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
 
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
         {visible.length === 0 && (
-          <p className="py-16 text-center text-base text-[var(--text-muted)]">La lista está vacía.</p>
+          <p className="py-16 text-center text-base text-[var(--text-muted)]">{tr('La lista está vacía.', 'The list is empty.')}</p>
         )}
         {orderedGroups.map(([category, list]) => (
           <section key={category} className="space-y-2">
@@ -199,7 +202,7 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
       <div className="shrink-0 p-3 pb-[calc(env(safe-area-inset-bottom)+12px)] border-t border-[var(--glass-border)] liquid-glass-elevated">
         {confirmFinish ? (
           <div className="space-y-2">
-            <p className="text-sm font-semibold text-center">¿Registramos la compra?</p>
+            <p className="text-sm font-semibold text-center">{tr('¿Registramos la compra?', 'Save the purchase?')}</p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => {
@@ -208,13 +211,13 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
                 }}
                 className="min-h-[52px] rounded-xl liquid-lens-btn text-sm font-bold flex items-center justify-center gap-2"
               >
-                <Camera className="w-5 h-5" /> Escanear o registrar
+                <Camera className="w-5 h-5" /> {tr('Escanear o registrar', 'Scan or enter')}
               </button>
               <button
                 onClick={onClose}
                 className="min-h-[52px] rounded-xl liquid-glass-subtle liquid-glass-interactive text-sm font-bold"
               >
-                Más tarde
+                {tr('Más tarde', 'Later')}
               </button>
             </div>
           </div>
@@ -223,7 +226,7 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
             onClick={() => setConfirmFinish(true)}
             className="w-full min-h-[56px] rounded-2xl liquid-lens-btn text-base font-extrabold"
           >
-            Terminar compra
+            {tr('Terminar compra', 'Finish shopping')}
           </button>
         )}
       </div>
