@@ -18,6 +18,7 @@ import {
   Moon,
   Newspaper,
   Palette,
+  Pencil,
   RefreshCw,
   Repeat,
   Share2,
@@ -69,7 +70,7 @@ export type SettingsSectionId =
   | 'ayuda';
 
 type SettingsPatch = Partial<
-  Pick<Household, 'monthlyBudget' | 'restockLookbackMonths' | 'restockAlertDays' | 'minPurchasesForPrediction' | 'priceAlertThreshold'>
+  Pick<Household, 'name' | 'monthlyBudget' | 'restockLookbackMonths' | 'restockAlertDays' | 'minPurchasesForPrediction' | 'priceAlertThreshold'>
 >;
 
 interface SettingsViewProps {
@@ -388,8 +389,31 @@ const AccountSection: React.FC<SettingsViewProps> = ({
   );
 };
 
-const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mode, member, onUpdateMemberRole, onGoToHousehold, onToast }) => {
+const HouseholdSection: React.FC<SettingsViewProps> = ({
+  household,
+  isAdmin,
+  mode,
+  member,
+  onUpdateMemberRole,
+  onUpdateSettings,
+  onGoToHousehold,
+  onOpenEmailInvoices,
+  onToast,
+}) => {
   const [copied, setCopied] = useState(false);
+  // Admins rename the household at any time
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(household.name);
+  const saveName = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = nameDraft.trim().slice(0, 60);
+    if (!name) return;
+    if (name !== household.name) {
+      onUpdateSettings({ name });
+      onToast(tr('Nombre del hogar actualizado', 'Household name updated'), 'success');
+    }
+    setEditingName(false);
+  };
   const inviteUrl = `${window.location.origin}${window.location.pathname}?join=${encodeURIComponent(household.inviteCode)}`;
   const canEdit = isAdmin || mode === 'demo';
 
@@ -419,9 +443,50 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mod
     <>
       <Panel className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-sm text-[var(--text-muted)]">{tr('Hogar', 'Household')}</p>
-            <p className="text-lg font-bold truncate">{household.name}</p>
+            {editingName ? (
+              <form onSubmit={saveName} className="flex flex-wrap gap-2 pt-1">
+                <TextInput
+                  aria-label={tr('Nombre del hogar', 'Household name')}
+                  value={nameDraft}
+                  maxLength={60}
+                  autoFocus
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  className="flex-1 min-w-[160px]"
+                />
+                <Button type="submit" size="md" disabled={!nameDraft.trim()}>
+                  <Check className="w-4 h-4" /> {tr('Guardar', 'Save')}
+                </Button>
+                <Button
+                  type="button"
+                  size="md"
+                  variant="ghost"
+                  onClick={() => {
+                    setNameDraft(household.name);
+                    setEditingName(false);
+                  }}
+                >
+                  {tr('Cancelar', 'Cancel')}
+                </Button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-2 min-w-0">
+                <p className="text-lg font-bold truncate">{household.name}</p>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameDraft(household.name);
+                      setEditingName(true);
+                    }}
+                    className="shrink-0 min-h-9 px-2 rounded-lg text-xs font-bold flex items-center gap-1 text-avocado-700 dark:text-avocado-300 hover:bg-[var(--glass-bg-hover)]"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> {tr('Editar', 'Edit')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="text-right">
             <p className="text-sm text-[var(--text-muted)]">{tr('Código', 'Code')}</p>
@@ -446,12 +511,17 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({ household, isAdmin, mod
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {tr('Copiar código', 'Copy code')}
           </Button>
         </div>
+        {canEdit && onOpenEmailInvoices && (
+          <Button variant="soft" className="w-full" onClick={onOpenEmailInvoices}>
+            <Inbox className="w-4 h-4" /> {tr('Cambiar el correo para facturas', 'Change the invoice email')}
+          </Button>
+        )}
       </Panel>
 
       <Panel>
         <FormSection
           title={`${tr('Miembros', 'Members')} (${household.members.length})`}
-          description={tr('Los administradores cambian presupuesto, reposición y roles.', 'Admins change the budget, restock and roles.')}
+          description={tr('Los administradores cambian el nombre, el correo de facturas, presupuesto, reposición y roles.', 'Admins change the name, invoice email, budget, restock and roles.')}
         >
           <ul className="divide-y divide-[var(--glass-border)]">
             {household.members.map((m) => (

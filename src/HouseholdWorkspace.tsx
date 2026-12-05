@@ -828,6 +828,7 @@ export function HouseholdWorkspace({
       Pick<
         Household,
         | 'monthlyBudget'
+        | 'name'
         | 'restockLookbackMonths'
         | 'restockAlertDays'
         | 'minPurchasesForPrediction'
