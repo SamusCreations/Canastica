@@ -107,7 +107,8 @@ interface ReceiptScannerModalProps {
   /** Household the AI queue entries belong to */
   householdId?: string;
   /** A queued receipt the AI already read: the modal opens on its review step */
-  queuedScan?: { id: string; dataUrl: string; result: ScannedReceiptResult } | null;
+  /** A queued receipt: its AI result to review, or (manual) only the photo to type the items by hand */
+  queuedScan?: { id: string; dataUrl: string; result?: ScannedReceiptResult; manual?: boolean } | null;
   /** Called after a queued receipt is saved */
   onQueuedScanSaved?: (queueId: string) => void;
 }
@@ -233,7 +234,8 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
 
   // A receipt the queue already read opens straight on its review
   useEffect(() => {
-    if (queuedScan) applyScanResult(queuedScan.result, queuedScan.dataUrl);
+    if (queuedScan?.manual) startManual(queuedScan.dataUrl);
+    else if (queuedScan?.result) applyScanResult(queuedScan.result, queuedScan.dataUrl);
     // Only once per queued receipt (the modal is keyed by it)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -527,7 +529,9 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
   };
 
   // Plan B when the AI is down: keep the photo and type the items by hand
-  const handleEnterManually = () => {
+  const handleEnterManually = () => startManual(failedImageUrl);
+
+  const startManual = (imageUrl: string) => {
     setDigitalBundle(null);
     setPurchaseDate(getTodayIso());
     setDateSource('none');
@@ -537,7 +541,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({
     setReceiptGrandTotal(0);
     setScanWarnings([]);
     setWasRepaired(false);
-    setReceiptImageUrl(failedImageUrl);
+    setReceiptImageUrl(imageUrl);
     setDraftItems([]);
     setStep('confirm');
   };
