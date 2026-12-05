@@ -137,7 +137,7 @@ import { SupermarketMode } from './components/SupermarketMode';
 import { ShareListSheet } from './components/ShareListSheet';
 import { PriceAlertsCard } from './components/PriceAlertsCard';
 import { InboundInvoicesCard } from './components/InboundInvoicesCard';
-import { EmailInvoicesSheet } from './components/EmailInvoicesSheet';
+import { EmailInvoicesSettings } from './components/EmailInvoicesSettings';
 import {
   canAutoImport,
   claimInboundForImport,
@@ -424,7 +424,6 @@ export function HouseholdWorkspace({
   // Facturas por correo
   const [inboundInvoices, setInboundInvoices] = useState<InboundInvoice[]>([]);
   const [invoiceMailbox, setInvoiceMailbox] = useState<InvoiceMailbox | null>(null);
-  const [isEmailInvoicesOpen, setIsEmailInvoicesOpen] = useState(false);
   const [inboundBusyId, setInboundBusyId] = useState<string | null>(null);
 
   // Toast feedback
@@ -1852,7 +1851,7 @@ export function HouseholdWorkspace({
                 onReview={(inv) => void handleReviewInbound(inv)}
                 onOpenFile={(f, d) => void handleOpenInboundFile(f, d)}
                 onDiscard={handleDiscardInbound}
-                onOpenSettings={() => setIsEmailInvoicesOpen(true)}
+                onOpenSettings={() => openSettings('facturas')}
               />
             )}
             {activeTab === 'dashboard' && (
@@ -2072,7 +2071,19 @@ export function HouseholdWorkspace({
                 }}
                 onSignOut={onSignOut}
                 onExitDemo={onExitDemo}
-                onOpenEmailInvoices={isCloud && INBOUND_DOMAIN ? () => setIsEmailInvoicesOpen(true) : undefined}
+                emailInvoices={
+                  isCloud && INBOUND_DOMAIN && sb ? (
+                    <EmailInvoicesSettings
+                      sb={sb}
+                      userId={userId}
+                      householdId={householdId}
+                      householdName={household.name}
+                      confirmation={inboundInvoices.find((i) => i.status === 'confirmation' && i.confirmationCode) ?? null}
+                      onToast={showToast}
+                      onMailboxChange={setInvoiceMailbox}
+                    />
+                  ) : undefined
+                }
                 onGoToHousehold={() => selectTab('household')}
                 sb={sb}
                 userId={userId}
@@ -2270,19 +2281,6 @@ export function HouseholdWorkspace({
         pantry={pantry}
         predictions={predictions}
       />
-
-      {isEmailInvoicesOpen && sb && (
-        <EmailInvoicesSheet
-          sb={sb}
-          userId={userId}
-          householdId={householdId}
-          householdName={household.name}
-          confirmation={inboundInvoices.find((i) => i.status === 'confirmation' && i.confirmationCode) ?? null}
-          onToast={showToast}
-          onMailboxChange={setInvoiceMailbox}
-          onClose={() => setIsEmailInvoicesOpen(false)}
-        />
-      )}
 
       {isShareListOpen && sb && (
         <ShareListSheet
