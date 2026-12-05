@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, ChevronDown, Loader2, Send, Sparkles, User, X } from 'lucide-react';
 import { answerHouseholdQuestion } from '../services/geminiAndSupabaseService';
+import { useBackClose } from '../lib/backNavigation';
 import {
   Household,
   PantryItem,
@@ -125,6 +126,8 @@ export const AIAssistantDrawer: React.FC<AIAssistantDrawerProps> = ({
       onClearInitialPrompt();
     }
   }, [isOpen, initialPrompt]);
+
+  useBackClose(isOpen, onClose);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });

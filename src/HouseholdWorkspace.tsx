@@ -69,6 +69,7 @@ import {
   updateAiQueueEntry,
   type AiQueueEntry,
 } from './lib/aiQueue';
+import { useBackClose } from './lib/backNavigation';
 import {
   describeSupabaseError,
   HouseholdMembership,
@@ -1513,6 +1514,13 @@ export function HouseholdWorkspace({
     }));
     persist((client) => updateMemberRole(client, householdId, memberId, role));
   };
+
+  // Back button / swipe back: a settings section goes back to the list, any other tab goes to Inicio
+  useBackClose(activeTab !== 'dashboard', () => {
+    setActiveTab('dashboard');
+    setSettingsSection(null);
+  });
+  useBackClose(activeTab === 'settings' && settingsSection !== null, () => setSettingsSection(null));
 
   const selectTab = (tab: TabId) => {
     setActiveTab(tab);
