@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Clock, ListChecks, Maximize2, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, Clock, ListChecks, Loader2, Maximize2, PencilLine, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { AiQueueEntry } from '../lib/aiQueue';
 import { removeAiQueueEntry } from '../lib/aiQueue';
 import { openFileViewer } from '../lib/fileViewer';
@@ -10,13 +10,23 @@ import { Button } from './ui/Form';
 interface AiQueueSheetProps {
   entries: AiQueueEntry[];
   onReview: (entry: AiQueueEntry) => void;
+  onRetry: (entry: AiQueueEntry) => Promise<void>;
+  onManual: (entry: AiQueueEntry) => void;
   onClose: () => void;
 }
 
 /** Everything waiting for the AI on this device: see the exact photo it will read, review or cancel. */
-export const AiQueueSheet: React.FC<AiQueueSheetProps> = ({ entries, onReview, onClose }) => {
+export const AiQueueSheet: React.FC<AiQueueSheetProps> = ({ entries, onReview, onRetry, onManual, onClose }) => {
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const time = new Intl.DateTimeFormat(getAppLanguage() === 'en' ? 'en-US' : 'es-CR', { dateStyle: 'short', timeStyle: 'short' });
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  // The device's own time zone, written out so it never reads as another day or hour
+  const time = new Intl.DateTimeFormat(getAppLanguage() === 'en' ? 'en-US' : 'es-CR', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
 
   return (
     <Sheet onClose={onClose} title={tr('Cola de la IA', 'AI queue')} subtitle={tr('Se procesa sola cuando la IA responde', 'It runs on its own when the AI answers')} icon={<Sparkles className="w-5 h-5" />} size="md">
@@ -60,6 +70,23 @@ export const AiQueueSheet: React.FC<AiQueueSheetProps> = ({ entries, onReview, o
                         {tr('Revisar', 'Review')}
                       </Button>
                     )}
+                    {!ready && (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        disabled={retryingId === e.id}
+                        onClick={() => {
+                          setRetryingId(e.id);
+                          void onRetry(e).finally(() => setRetryingId(null));
+                        }}
+                      >
+                        {retryingId === e.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCcw className="w-4 h-4" />}
+                        {tr('Reintentar', 'Retry')}
+                      </Button>
+                    )}
+                    <Button size="sm" variant="secondary" onClick={() => onManual(e)}>
+                      <PencilLine className="w-4 h-4" /> {tr('A mano', 'By hand')}
+                    </Button>
                     {confirmId === e.id ? (
                       <>
                         <Button size="sm" className="!bg-coral-500 hover:!bg-coral-400" onClick={() => removeAiQueueEntry(e.id)}>

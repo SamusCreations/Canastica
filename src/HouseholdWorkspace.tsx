@@ -67,6 +67,7 @@ import {
   removeAiQueueEntry,
   subscribeAiQueue,
   updateAiQueueEntry,
+  type AiQueueEntry,
 } from './lib/aiQueue';
 import {
   describeSupabaseError,
@@ -407,7 +408,7 @@ export function HouseholdWorkspace({
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [inspectedPurchase, setInspectedPurchase] = useState<Purchase | null>(null);
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
-  const [queuedReview, setQueuedReview] = useState<{ id: string; dataUrl: string; result: ScannedReceiptResult } | null>(null);
+  const [queuedReview, setQueuedReview] = useState<{ id: string; dataUrl: string; result?: ScannedReceiptResult; manual?: boolean } | null>(null);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [assistantInitialPrompt, setAssistantInitialPrompt] = useState<string | null>(null);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
@@ -1265,6 +1266,42 @@ export function HouseholdWorkspace({
     const timer = window.setTimeout(() => void processAiQueue(), 45_000);
     return () => window.clearTimeout(timer);
   }, [queuedPending, processAiQueue]);
+
+  // Ver cola > Reintentar: ask the AI again right now for this entry
+  const retryQueueEntry = async (entry: AiQueueEntry) => {
+    if (entry.kind === 'receipt') {
+      const result = await scanReceiptImageWithAI(entry.dataUrl, entry.language);
+      if (result.aiUnavailable) {
+        updateAiQueueEntry(entry.id, { attempts: entry.attempts + 1 });
+        return showToast(tr('La IA sigue sin responder. Puedes registrarla a mano.', 'The AI is still not answering. You can enter it by hand.'));
+      }
+      if (result.isBlurry) {
+        updateAiQueueEntry(entry.id, { attempts: entry.attempts + 1 });
+        return showToast(tr('La IA no pudo leer la foto. Regístrala a mano.', 'The AI could not read the photo. Enter it by hand.'));
+      }
+      updateAiQueueEntry(entry.id, { status: 'ready', result });
+      return showToast(tr('Lista para revisar', 'Ready to review'), 'success');
+    }
+    const items = await parseShoppingInputWithAI(entry.text, entry.language);
+    if (items === null) {
+      updateAiQueueEntry(entry.id, { attempts: entry.attempts + 1 });
+      return showToast(tr('La IA sigue sin responder.', 'The AI is still not answering.'));
+    }
+    addShoppingItemsRef.current(items.length > 0 ? items : parseShoppingInputLocally(entry.text));
+    removeAiQueueEntry(entry.id);
+    showToast(tr('Se agregaron a la lista', 'Added to the list'), 'success');
+  };
+
+  // Ver cola > A mano: open the photo and type the items (the entry leaves the queue when saved)
+  const enterQueuedManually = (entry: AiQueueEntry) => {
+    if (entry.kind === 'shopping') {
+      addShoppingItemsRef.current(parseShoppingInputLocally(entry.text));
+      removeAiQueueEntry(entry.id);
+      return showToast(tr('Se agregaron a la lista sin IA', 'Added to the list without AI'), 'success');
+    }
+    setIsQueueOpen(false);
+    setQueuedReview({ id: entry.id, dataUrl: entry.dataUrl, manual: true });
+  };
 
   const openQueuedReview = (entry = queuedReady[0]) => {
     if (entry?.kind !== 'receipt' || !entry.result) return;
@@ -2266,7 +2303,13 @@ export function HouseholdWorkspace({
 
 
       {isQueueOpen && (
-        <AiQueueSheet entries={myQueue} onReview={(e) => openQueuedReview(e)} onClose={() => setIsQueueOpen(false)} />
+        <AiQueueSheet
+          entries={myQueue}
+          onReview={(e) => openQueuedReview(e)}
+          onRetry={retryQueueEntry}
+          onManual={enterQueuedManually}
+          onClose={() => setIsQueueOpen(false)}
+        />
       )}
 
       <FileViewerRoot />
