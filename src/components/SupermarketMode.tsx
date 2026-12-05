@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { tr } from '../lib/i18n';
+import { useBackClose } from '../lib/backNavigation';
 import { Check, Camera, ShoppingCart, Sun, X } from 'lucide-react';
 import { buildLastPriceIndex, estimateListItemCost } from '../lib/priceHistory';
 import { CurrencyCode, Household, Purchase, ShoppingListItem } from '../types/grocery';
@@ -63,6 +64,7 @@ export const SupermarketMode: React.FC<SupermarketModeProps> = ({
   onClose,
 }) => {
   const lang = household.language;
+  useBackClose(true, onClose);
   const wakeLock = useWakeLock();
   const [confirmFinish, setConfirmFinish] = useState(false);
   // Items already checked before opening stay out of the way; ones checked here stay visible at the bottom
