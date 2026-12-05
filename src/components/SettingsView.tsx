@@ -98,7 +98,8 @@ interface SettingsViewProps {
   onResetDemoData: () => void;
   onSignOut: () => void;
   onExitDemo: () => void;
-  onOpenEmailInvoices?: () => void;
+  /** Settings > Facturas por correo, ready to show (cloud with an inbound domain only) */
+  emailInvoices?: React.ReactNode;
   onGoToHousehold: () => void;
   sb: SupabaseClient | null;
   userId?: string;
@@ -248,10 +249,8 @@ const SectionBody: React.FC<SettingsViewProps & { sectionId: SettingsSectionId }
                 'Get an email address for your household. E-invoices sent there are saved on their own or wait for your review.'
               )}
             </p>
-            {props.onOpenEmailInvoices ? (
-              <Button onClick={props.onOpenEmailInvoices}>
-                <Inbox className="w-4 h-4" /> {tr('Configurar facturas por correo', 'Set up invoices by email')}
-              </Button>
+            {props.emailInvoices ? (
+              props.emailInvoices
             ) : (
               <p className="text-sm text-[var(--text-muted)]">
                 {props.mode === 'cloud'
@@ -397,7 +396,8 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({
   onUpdateMemberRole,
   onUpdateSettings,
   onGoToHousehold,
-  onOpenEmailInvoices,
+  emailInvoices,
+  onSectionChange,
   onToast,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -511,8 +511,8 @@ const HouseholdSection: React.FC<SettingsViewProps> = ({
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {tr('Copiar código', 'Copy code')}
           </Button>
         </div>
-        {canEdit && onOpenEmailInvoices && (
-          <Button variant="soft" className="w-full" onClick={onOpenEmailInvoices}>
+        {canEdit && emailInvoices && (
+          <Button variant="soft" className="w-full" onClick={() => onSectionChange('facturas')}>
             <Inbox className="w-4 h-4" /> {tr('Cambiar el correo para facturas', 'Change the invoice email')}
           </Button>
         )}
