@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef } from 'react';
 import { tr } from '../../lib/i18n';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useBackClose } from '../../lib/backNavigation';
 
 export type SheetSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -58,6 +59,9 @@ export const Sheet: React.FC<SheetProps> = ({
   useEffect(() => {
     closeRef.current = onClose;
   }, [onClose]);
+
+  // Back button / swipe back closes the sheet
+  useBackClose(open, () => closeRef.current());
 
   useEffect(() => {
     if (!open) return;
