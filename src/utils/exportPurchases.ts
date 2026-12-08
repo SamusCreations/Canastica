@@ -70,8 +70,8 @@ export const EXPORT_COLUMNS: Column[] = [
   { key: 'origen', header: ['Origen', 'Source'], kind: 'text', width: 16, extra: true },
 ];
 
-/** Extra column when the app shows dollars */
-const USD_COLUMN: Column = { key: 'totalUsd', header: ['Total en dólares', 'Total in dollars'], kind: 'money', width: 14, extra: true };
+/** The only columns the export shows, in this order (Samuel, 2026-12-08). The rest still feed the summary. */
+const SHOWN_KEYS = ['consecutivo', 'fecha', 'cedula', 'emisor', 'gravado1', 'iva1', 'gravado13', 'iva13', 'total', 'tipoCompra'];
 
 const headerOf = (c: Column, lang: LanguageCode) => c.header[lang === 'en' ? 1 : 0];
 
@@ -500,7 +500,7 @@ export async function exportPurchases(opts: ExportPurchasesOptions): Promise<num
   const lang: LanguageCode = opts.lang ?? 'es';
   const en = lang === 'en';
   const rows = sources.map((s) => toRow(s, members, lang));
-  const columns = opts.currency === 'USD' ? [...EXPORT_COLUMNS, USD_COLUMN] : EXPORT_COLUMNS;
+  const columns = SHOWN_KEYS.map((k) => EXPORT_COLUMNS.find((c) => c.key === k)!);
   const base = en ? `Canastica_Purchases_${opts.from}_to_${opts.to}` : `Canastica_Compras_${opts.from}_a_${opts.to}`;
   const title = en ? `${opts.householdName} purchases` : `Compras de ${opts.householdName}`;
   const generated = new Date().toLocaleDateString(en ? 'en-US' : 'es-CR');
