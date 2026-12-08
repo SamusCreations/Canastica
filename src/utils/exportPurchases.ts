@@ -71,6 +71,7 @@ export const EXPORT_COLUMNS: Column[] = [
 ];
 
 /** The only columns the export shows, in this order (Samuel, 2026-12-08). The rest still feed the summary. */
+const USD_KEYS = ['gravado1', 'iva1', 'gravado13', 'iva13', 'total'];
 const SHOWN_KEYS = ['consecutivo', 'fecha', 'cedula', 'emisor', 'gravado1', 'iva1', 'gravado13', 'iva13', 'total', 'tipoCompra'];
 
 const headerOf = (c: Column, lang: LanguageCode) => c.header[lang === 'en' ? 1 : 0];
@@ -237,6 +238,18 @@ function toRow(src: PurchaseSource, members: Map<string, string>, lang: Language
     pagadoPor: members.get(p.createdBy) ?? (lang === 'en' ? 'Former member' : 'Ex miembro'),
     origen: tv(src.origin, lang),
   };
+}
+
+/** Each money column also in dollars (from colones), for the "<key>Usd" columns shown when the app is in USD */
+function withUsd(row: Row, src: PurchaseSource): Row {
+  const h = src.header;
+  const toCrc = h && h.currency !== 'CRC' ? h.exchangeRate : 1;
+  const out: Row = { ...row };
+  for (const k of USD_KEYS) {
+    const v = row[k];
+    out[`${k}Usd`] = typeof v === 'number' ? r2((v * toCrc) / CRC_TO_USD_RATE) : null;
+  }
+  return out;
 }
 
 const ITEM_COLUMNS: Column[] = [
@@ -499,8 +512,15 @@ export async function exportPurchases(opts: ExportPurchasesOptions): Promise<num
   const sources = await loadSources(selected, opts.sb);
   const lang: LanguageCode = opts.lang ?? 'es';
   const en = lang === 'en';
-  const rows = sources.map((s) => toRow(s, members, lang));
-  const columns = SHOWN_KEYS.map((k) => EXPORT_COLUMNS.find((c) => c.key === k)!);
+  const usd = opts.currency === 'USD';
+  const rows = sources.map((s) => (usd ? withUsd(toRow(s, members, lang), s) : toRow(s, members, lang)));
+  // In dollars: the original columns stay in colones and each money column gets its dollar twin right after it
+  const columns = SHOWN_KEYS.flatMap((k) => {
+    const c = EXPORT_COLUMNS.find((col) => col.key === k)!;
+    if (!usd || !USD_KEYS.includes(k)) return [c];
+    const twin: Column = { ...c, key: `${k}Usd`, header: [`${c.header[0]} (US$)`, `${c.header[1]} (US$)`], extra: true };
+    return [c, twin];
+  });
   const base = en ? `Canastica_Purchases_${opts.from}_to_${opts.to}` : `Canastica_Compras_${opts.from}_a_${opts.to}`;
   const title = en ? `${opts.householdName} purchases` : `Compras de ${opts.householdName}`;
   const generated = new Date().toLocaleDateString(en ? 'en-US' : 'es-CR');
